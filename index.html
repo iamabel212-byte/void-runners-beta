@@ -116,7 +116,7 @@ dialog::backdrop{background:#010110da}button{font:inherit;font-weight:bold;backg
 		</noscript>
 
 		<div id="status">
-			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 20</div><div id="install">Checking flight systems</div>
+			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 20.1</div><div id="install">Checking flight systems</div>
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
 		</div>
@@ -125,8 +125,9 @@ dialog::backdrop{background:#010110da}button{font:inherit;font-weight:bold;backg
 		<script>
 const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":137368396,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 
-// Single-threaded LAN preview. Stream music through one reusable media element.
-if (!window.isSecureContext) {
+// Stream the long tracks on both HTTPS and LAN. Decoding an entire sector
+// song into Godot's web sample buffers at startup can exhaust a phone's RAM.
+{
 	GODOT_CONFIG.args = ['--audio-driver','Dummy'];
 	window.flightAudio = (() => {
 		const music = new Audio();
@@ -238,7 +239,9 @@ if (!window.isSecureContext) {
 		}
 		function unlock() {
 			if (!ctx) {
-				ctx = new (window.AudioContext || window.webkitAudioContext)();
+				const Context = window.AudioContext || window.webkitAudioContext;
+				if (!Context) return;
+				ctx = new Context();
 				master = ctx.createGain();
 				master.gain.value = muted ? 0 : 1;
 				master.connect(ctx.destination);
@@ -475,7 +478,35 @@ window.flightStorage = {
  write(key, value) { try { localStorage.setItem(key, value); return true; } catch { return false; } }
 };
 const sw=navigator.serviceWorker;
-const beta=window.voidBeta={build:"20",pending:false,offer(){
+// Load the WASM first and then fill one pack allocation in place. Going
+// through a synthetic 137 MB service worker response can double the peak.
+async function mountPack(progress){
+ const name='index.pck';
+ const pack=new Uint8Array(GODOT_CONFIG.fileSizes[name]);
+ let offset=0;
+ for(const file of ["pack-000.bin","pack-001.bin","pack-002.bin","pack-003.bin","pack-004.bin","pack-005.bin","pack-006.bin","pack-007.bin","pack-008.bin"]){
+  const response=await fetch(file);
+  if(!response.ok)throw Error('Could not load '+file+'. Reconnect and reopen Void Runners.');
+  const chunk=new Uint8Array(await response.arrayBuffer());
+  pack.set(chunk,offset);
+  offset+=chunk.length;
+  progress(offset,pack.length);
+ }
+ if(offset!==pack.length)throw Error('The installed game is incomplete. Reconnect and update Void Runners.');
+ engine.copyToFS(name,pack.buffer);
+}
+async function startBeta(options){
+ const msg=document.querySelector('#install');
+ const bar=document.querySelector('#status-progress');
+ bar.removeAttribute('value');
+ await engine.init(GODOT_CONFIG.executable);
+ msg.textContent='Loading game data';
+ await mountPack(options.onProgress);
+ msg.textContent='Starting Void Runners';
+ await new Promise(resolve=>requestAnimationFrame(resolve));
+ return engine.start({args:['--main-pack','index.pck',...GODOT_CONFIG.args]});
+}
+const beta=window.voidBeta={build:"20.1",pending:false,offer(){
  beta.pending=false;
  document.querySelector('dialog').showModal();
 }};
@@ -593,7 +624,7 @@ const engine = new Engine(GODOT_CONFIG);
 	}
 
 	if (!Engine.isWebGLAvailable(2)) { displayFailureNotice('This preview requires WebGL 2.'); } else {setStatusMode('progress');
-		prepareBeta().then(()=>engine.startGame({
+		prepareBeta().then(()=>startBeta({
 			'onProgress': function (current, total) {
 				if (current > 0 && total > 0) {
 					statusProgress.value = current;

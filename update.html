@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#030513">
+<title>Update Void Runners</title>
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+ body{margin:0;min-height:100svh;display:grid;place-items:center;background:radial-gradient(ellipse at top,#10274d,#030513 76%);color:#e3f5ff;font:16px system-ui;text-align:center}
+ main{width:min(86vw,360px);padding:28px 0}
+ img{width:min(38vw,155px);border-radius:24%;box-shadow:0 0 60px #0069ff36}
+ h1{font-size:clamp(20px,6vw,28px);letter-spacing:.12em;color:#61efff;margin-bottom:6px}
+ small{letter-spacing:.2em;color:#a7c0dc}
+ progress{width:100%;accent-color:#25ecff;margin:34px 0 4px}
+ p{line-height:1.5}
+ button{color:#021321;background:#54f5ff;padding:12px 24px;font:inherit;font-weight:bold;border:0;border-radius:8px}
+</style>
+<main>
+ <img src="icon-512.png" alt="">
+ <h1>VOID RUNNERS</h1>
+ <small>BETA &nbsp; / &nbsp; BUILD 20.1</small>
+ <progress></progress>
+ <p role="status">Checking the installed version…</p>
+ <button hidden onclick="location.reload()">Try again</button>
+</main>
+<script>
+const sw=navigator.serviceWorker;
+const statusText=document.querySelector('p'), bar=document.querySelector('progress');
+const opened=()=>location.replace('./');
+async function update(){
+ if(!sw)throw Error('Open this link in Safari to update the game.');
+ sw.addEventListener('message',e=>{
+  if(e.data?.type!=='progress')return;
+  bar.max=e.data.total;
+  bar.value=e.data.done;
+  statusText.textContent='Installing the update · '+Math.floor(100*bar.value/bar.max)+'%';
+ });
+ const reg=await sw.register('./sw.js',{updateViaCache:'none'});
+ if(!reg.installing&&!reg.waiting)await reg.update();
+ const worker=reg.installing||reg.waiting||reg.active;
+ if(!worker)throw Error('No update found. Check your connection and try again.');
+ await new Promise((resolve,reject)=>{
+  const watch=()=>{
+   if(worker.state==='installed')worker.postMessage('apply');
+   if(worker.state==='activated')resolve();
+   if(worker.state==='redundant')reject(Error('Could not finish the download. Check your connection and available storage.'));
+  };
+  worker.addEventListener('statechange',watch);
+  watch();
+ });
+ // Check the active worker before launching. Never retry a crashing older build.
+ await new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>reject(Error('The new build is still being installed. Try again shortly.')),8000);
+  sw.addEventListener('message',e=>{
+   if(e.source!==worker||!e.data?.build)return;
+   clearTimeout(timer);
+   if(e.data.build==='20.1')resolve();
+   else reject(Error('The new build is still reaching this device. Try again shortly.'));
+  });
+  worker.postMessage('version');
+ });
+ statusText.textContent='Opening Void Runners…';
+ opened();
+}
+update().catch(err=>{
+ bar.hidden=true;
+ statusText.textContent=err.message;
+ document.querySelector('button').hidden=false;
+});
+</script>
+</html>
