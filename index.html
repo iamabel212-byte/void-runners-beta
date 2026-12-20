@@ -116,14 +116,14 @@ dialog::backdrop{background:#010110da}button{font:inherit;font-weight:bold;backg
 		</noscript>
 
 		<div id="status">
-			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 19</div><div id="install">Checking flight systems</div>
+			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 20</div><div id="install">Checking flight systems</div>
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
 		</div>
 
 		<dialog><strong id="next"></strong><p id="changes"></p><button id="apply">Update now</button><button id="later">Later</button></dialog><script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":54900180,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":137368396,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 
 // Single-threaded LAN preview. Stream music through one reusable media element.
 if (!window.isSecureContext) {
@@ -132,7 +132,13 @@ if (!window.isSecureContext) {
 		const music = new Audio();
 		music.loop = true;
 		music.playsInline = true;
-		let ctx, master, pulseBuffer, pulseBytes, current, muted = false;
+		let ctx, master, bg, song, effects, pulseBuffer, pulseBytes, current, muted = false;
+		let flight, flightGain, lowpass, supernova;
+		let flightLevel = 1, cutoff = 20000, filtered = false;
+		const songGain = 0.2;
+		const musicParts = [];
+		let menuAt = null;
+		let musicVolume = 1, sfxVolume = 1;
 		function bytes(encoded) {
 			const raw = atob(encoded);
 			const data = new Uint8Array(raw.length);
@@ -140,12 +146,95 @@ if (!window.isSecureContext) {
 			return data;
 		}
 		function play() {
-			if (ctx && current && music.paused && !document.hidden) music.play().catch(()=>{});
+			if (ctx && menuAt===null && current && music.paused && !document.hidden) music.play().catch(()=>{});
+		}
+		const clips = new Map();
+		// Keep the sector element paused in place during an ordinary upgrade visit.
+		// Schedule the loop at the exact end of the decoded victory recording.
+		function scheduleMenu(when) {
+			menuAt=when;
+			const menu=clips.get('upgrade_menu');
+			if (!ctx || !menu.buffer || menu.source) return;
+			const source=ctx.createBufferSource();
+			source.buffer=menu.buffer;
+			source.loop=true;
+			source.connect(menu.gain);
+			menu.source=source;
+			source.start(Math.max(ctx.currentTime,when));
+		}
+		function prepare(clip) {
+			if (!ctx || !clip.raw) return;
+			if (clip.jingle || clip.menu) {
+				ctx.decodeAudioData(clip.raw.buffer,buffer=>{
+					clip.buffer=buffer;
+					if (clip.menu && menuAt!==null) scheduleMenu(menuAt);
+					const pending=clip.pending;
+					clip.pending=null;
+					if (pending) pending();
+				},error=>{clip.pending=null; console.error("Music decode failed",error);});
+			} else {
+				const pcm = new Int16Array(clip.raw.buffer);
+				const n = pcm.length / clip.channels;
+				clip.buffer = ctx.createBuffer(clip.channels,n,clip.rate);
+				for (let c=0;c<clip.channels;c++) {
+					const samples = clip.buffer.getChannelData(c);
+					for (let i=0;i<n;i++) samples[i] = pcm[i*clip.channels+c]/32768;
+				}
+			}
+			clip.raw=null;
+			clip.gain=ctx.createGain();
+			clip.gain.gain.value=clip.level;
+			if (clip===clips.get('contact') && ctx.createStereoPanner) {
+				clip.pan=ctx.createStereoPanner();
+				clip.gain.connect(clip.pan).connect(effects);
+			} else if (clip===clips.get('supernova') || clip===clips.get('hull_alarm')) clip.gain.connect(supernova);
+			else clip.gain.connect(clip.menu ? song : clip.jingle ? bg : effects);
+		}
+		function stopClip(clip) {
+			clip.pending=null;
+			if (clip.source) {
+				// Short cuts can end in the middle of a wave. Fade just the
+				// outgoing beam so an immediate retarget starts at full gain.
+				if (clip.release) {
+					const now=ctx.currentTime, end=now+.012;
+					clip.release.setValueAtTime(clip.release.value,now);
+					clip.release.linearRampToValueAtTime(0,end);
+					clip.source.stop(end);
+					clip.release=null;
+				} else clip.source.stop();
+				clip.source=null;
+			}
 		}
 		function decode() {
 			if (!ctx || !pulseBytes) return;
 			ctx.decodeAudioData(pulseBytes.buffer,b=>{pulseBuffer=b;},()=>{});
 			pulseBytes = null;
+		}
+		// Keep the song and live voices running during the whiteout. Bypass
+		// the filter entirely outside the cinematic, even on low sample rates.
+		function supernovaMix(level,hz) {
+			flightLevel=level;
+			cutoff=hz;
+			if (!flight) return;
+			const wet=hz<20000;
+			if (wet!==filtered) {
+				flight.disconnect();
+				if (wet) flight.connect(lowpass).connect(flightGain);
+				else {
+					lowpass.disconnect();
+					flight.connect(flightGain);
+				}
+				filtered=wet;
+			}
+			lowpass.frequency.value=Math.min(hz,ctx.sampleRate*.49);
+			const gain=flightGain.gain, now=ctx.currentTime;
+			const from=gain.value;
+			gain.cancelScheduledValues(now);
+			if (level===0 || level===1) gain.setValueAtTime(level,now);
+			else {
+				gain.setValueAtTime(from,now);
+				gain.linearRampToValueAtTime(level,now+.006);
+			}
 		}
 		function unlock() {
 			if (!ctx) {
@@ -153,24 +242,65 @@ if (!window.isSecureContext) {
 				master = ctx.createGain();
 				master.gain.value = muted ? 0 : 1;
 				master.connect(ctx.destination);
-				const bg = ctx.createGain();
-				bg.gain.value = 0.2;
-				ctx.createMediaElementSource(music).connect(bg).connect(master);
+				flight=ctx.createGain();
+				flightGain=ctx.createGain();
+				flight.connect(flightGain).connect(master);
+				lowpass=ctx.createBiquadFilter();
+				lowpass.type='lowpass';
+				lowpass.Q.value=-3;
+				supernovaMix(flightLevel,cutoff);
+				supernova=ctx.createGain();
+				supernova.gain.value=sfxVolume;
+				supernova.connect(master);
+				bg = ctx.createGain();
+				bg.gain.value = musicVolume;
+				song = ctx.createGain();
+				song.gain.value = songGain;
+				effects = ctx.createGain();
+				effects.gain.value = sfxVolume;
+				effects.connect(flight);
+				clips.forEach(prepare);
+				ctx.createMediaElementSource(music).connect(song).connect(bg).connect(flight);
 				decode();
 			}
 			if (ctx.state !== 'running') ctx.resume().catch(()=>{});
 			play();
 		}
-		for (const event of ['touchend','click','keydown']) document.addEventListener(event,unlock,true);
+		for (const event of ['touchstart','touchend','mousedown','click','keydown']) document.addEventListener(event,unlock,true);
 		document.addEventListener('visibilitychange',()=>{if(document.hidden) music.pause(); else play();});
 		return {
+			supernovaMix,
+			// Leave the music slider and jingle live while the looping song fades.
+			fadeSong(factor,duration,from) {
+				if (!song) return;
+				const now=ctx.currentTime, gain=song.gain;
+				const level=from===undefined ? gain.value : songGain*from;
+				gain.cancelScheduledValues(now);
+				gain.setValueAtTime(duration ? level : songGain*factor, now);
+				if (duration) gain.linearRampToValueAtTime(songGain*factor, now+duration);
+			},
+			stopSong() {
+				current=null;
+				music.pause();
+				this.fadeSong(1,0);
+			},
+			bufferMusic(encoded) { musicParts.push(bytes(encoded)); },
+			clearMusicBuffer() { musicParts.length=0; },
 			track(name,encoded) {
-				if (current === name) return;
+				if (current === name) return play();
 				current = name;
 				const old = music.src;
-				music.src = URL.createObjectURL(new Blob([bytes(encoded)],{type:'audio/mpeg'}));
+				music.src = URL.createObjectURL(new Blob(encoded ? [bytes(encoded)] : musicParts,{type:'audio/mpeg'}));
 				if(old) URL.revokeObjectURL(old);
 				play();
+			},
+			// Keep pre-unlock settings and adjust playing voices without restarting them.
+			levels(musicLevel, sfxLevel) {
+				musicVolume = musicLevel;
+				sfxVolume = sfxLevel;
+				if (bg) bg.gain.value = musicVolume;
+				if (effects) effects.gain.value = sfxVolume;
+				if (supernova) supernova.gain.value = sfxVolume;
 			},
 			mute(value) {
 				muted = value;
@@ -182,36 +312,177 @@ if (!window.isSecureContext) {
 				const shot=ctx.createBufferSource(), gain=ctx.createGain();
 				shot.buffer=pulseBuffer;
 				gain.gain.value=0.09;
-				shot.connect(gain).connect(master);
+				shot.connect(gain).connect(effects);
 				shot.start();
 			},
-			ability(i) {
-				if (!ctx || muted) return;
-				const osc=ctx.createOscillator(), gain=ctx.createGain(), t=ctx.currentTime;
-				osc.frequency.setValueAtTime([350,540,140,440,980,110,260][i],t);
-				osc.frequency.linearRampToValueAtTime([1100,100,36,880,145,1450,32][i],t+0.36);
-				gain.gain.setValueAtTime(0,t);
-				gain.gain.linearRampToValueAtTime(0.22,t+0.01);
-				gain.gain.exponentialRampToValueAtTime(0.001,t+0.36);
-				osc.connect(gain).connect(master);
-				osc.start(t);
-				osc.stop(t+0.37);
-			}
+			loaded() { return clips.size>0; },
+			loadMenu(encoded) {
+				const clip={raw:bytes(encoded),level:1,menu:true};
+				clips.set('upgrade_menu',clip);
+				prepare(clip);
+			},
+			menu(active,resume) {
+				if (active) {
+					music.pause();
+					scheduleMenu(0);
+				} else {
+					menuAt=null;
+					stopClip(clips.get('upgrade_menu'));
+					if (resume) play();
+				}
+			},
+			loadJingle(id,encoded,level) {
+				const clip={raw:bytes(encoded),level,jingle:true};
+				clips.set(id,clip);
+				prepare(clip);
+			},
+			loadEffect(id,encoded,rate,channels,level) {
+				const clip={raw:bytes(encoded),rate,channels,level};
+				clips.set(id,clip);
+				prepare(clip);
+			},
+			contact(pan,level) {
+				if (!ctx || muted || document.hidden) return;
+				const clip=clips.get('contact');
+				if (clip.pan) clip.pan.pan.value=pan;
+				clip.gain.gain.value=clip.level*level;
+				this.effect('contact');
+			},
+			effect(id,pitch=1,trim=1) {
+				const clip=clips.get(id);
+				if (!ctx) {
+					if (clip.jingle) scheduleMenu(0);
+					return;
+				}
+				if (!clip.jingle && (muted || document.hidden)) return;
+				if (id==='key') stopClip(clips.get('resources'));
+				if (id!=='laser') stopClip(clip);
+				if (!clip.buffer) {
+					clip.pending=()=>this.effect(id,pitch,trim);
+					return;
+				}
+				const source=ctx.createBufferSource();
+				clip.source=source;
+				source.buffer=clip.buffer;
+				source.playbackRate.value=pitch;
+				if (trim===1 && id!=='mining_beam') source.connect(clip.gain);
+				else {
+					// Apply trim only to this voice, keeping the Bay's shared gain intact.
+					const gain=ctx.createGain();
+					gain.gain.value=trim;
+					if (id==='mining_beam') clip.release=gain.gain;
+					source.connect(gain).connect(clip.gain);
+				}
+				source.onended=()=>{
+					if(clip.source===source) { clip.source=null; clip.release=null; }
+				};
+				const at=ctx.currentTime;
+				source.start(at);
+				if (clip.jingle) scheduleMenu(at+source.buffer.duration/pitch);
+			},
+			stopEffect(id) {
+				const clip=clips.get(id);
+				if (clip) stopClip(clip);
+			},
+			stopEffects() { clips.forEach(stopClip); }
 		};
 	})();
 }
+// Rank cards opt into tilt separately from audio. Only keep the choice for this page.
+window.cardMotion = (() => {
+	const sensor = window.DeviceOrientationEvent;
+	const capable = !!(window.isSecureContext && sensor &&
+		(navigator.maxTouchPoints > 0 || 'ontouchstart' in window || navigator.userAgentData?.mobile));
+	let shown = false, optedIn = false, blocked = false, asking = false;
+	let listening = false, center = null, timeout;
+	const motion = {
+		get supported() { return capable && !blocked; },
+		get enabled() { return listening; },
+		x: 0, y: 0,
+		show() { shown = true; sync(); },
+		hide() { shown = false; sync(); },
+		async toggle() {
+			if (!shown || document.hidden || !motion.supported || asking) return;
+			if (optedIn) {
+				optedIn = false;
+				sync();
+				return;
+			}
+			if (typeof sensor.requestPermission === 'function') {
+				// Called by the Godot button on touch release. Request immediately
+				// while that tap still has transient activation, never on a later tap.
+				if (navigator.userActivation?.isActive === false) return;
+				asking = true;
+				try {
+					blocked = (await sensor.requestPermission()) !== 'granted';
+				} catch (error) {
+					// Missing transient activation can be retried on the next explicit press.
+					if (error?.name !== 'NotAllowedError') blocked = true;
+					return;
+				} finally { asking = false; }
+			}
+			optedIn = !blocked;
+			sync();
+		}
+	};
+	function reset() {
+		center = null;
+		motion.x = motion.y = 0;
+		clearTimeout(timeout);
+		if (listening) timeout = setTimeout(() => {
+			// Some browsers expose the API without a usable sensor.
+			blocked = true;
+			sync();
+		}, 3000);
+	}
+	function sync() {
+		const active = shown && !document.hidden && optedIn && motion.supported;
+		if (listening === active) return;
+		listening = active;
+		reset();
+		const method = active ? 'addEventListener' : 'removeEventListener';
+		window[method]('deviceorientation', sample);
+		if (window.screen?.orientation?.addEventListener) window.screen.orientation[method]('change', reset);
+		else window[method]('orientationchange', reset);
+	}
+	function sample({beta, gamma}) {
+		if (!listening || !Number.isFinite(beta) || !Number.isFinite(gamma)) return;
+		const angle = ((window.screen?.orientation?.angle ?? window.orientation ?? 0) + 360) % 360;
+		if (!center || center.angle !== angle) {
+			clearTimeout(timeout);
+			center = {beta, gamma, angle};
+			motion.x = motion.y = 0;
+			return;
+		}
+		// Unwrap the nearest orientation on either side of a sensor boundary.
+		let dx = gamma - center.gamma;
+		if (Math.abs(dx) > 90) {
+			dx -= Math.sign(dx) * 180;
+			beta = 180 - beta;
+		}
+		let dy = (beta - center.beta + 540) % 360 - 180;
+		if (angle === 90) [dx,dy] = [dy,-dx];
+		else if (angle === 270) [dx,dy] = [-dy,dx];
+		else if (angle === 180) [dx,dy] = [-dx,-dy];
+		motion.x = Math.max(-1, Math.min(1, dx / 18));
+		motion.y = Math.max(-1, Math.min(1, dy / 18));
+	}
+	if (capable) document.addEventListener('visibilitychange', sync);
+	return motion;
+})();
 window.flightStorage = {
  read(key) { try { return localStorage.getItem(key) || ""; } catch { return null; } },
  write(key, value) { try { localStorage.setItem(key, value); return true; } catch { return false; } }
 };
 const sw=navigator.serviceWorker;
-const beta=window.voidBeta={build:"19",pending:false,offer(){
+const beta=window.voidBeta={build:"20",pending:false,offer(){
  beta.pending=false;
  document.querySelector('dialog').showModal();
 }};
 async function prepareBeta(){
  if(!sw) throw Error('Open the secure beta link in Safari to install Void Runners.');
  const msg=document.querySelector('#install');
+ const progress=document.querySelector('#status-progress');
  let applying=false;
  sw.addEventListener('controllerchange',()=>{if(applying) location.reload()});
  const reg=await sw.register('./sw.js',{updateViaCache:'none'});
@@ -222,6 +493,14 @@ async function prepareBeta(){
   });
  }
  sw.addEventListener('message',e=>{
+  if(e.data?.type==='progress'){
+   if(!sw.controller&&msg.isConnected){
+    progress.max=e.data.total;
+    progress.value=e.data.done;
+    msg.textContent='Installing for offline play · '+Math.floor(e.data.done/1000000)+' / '+Math.ceil(e.data.total/1000000)+' MB';
+   }
+   return;
+  }
   if(!reg.waiting||e.source!==reg.waiting)return;
   document.querySelector('#next').textContent='Build '+e.data.build+' is ready';
   document.querySelector('#changes').textContent=e.data.notes;
@@ -251,7 +530,7 @@ async function prepareBeta(){
  setInterval(()=>{if(!document.hidden)check()},900000);
  document.querySelector('#later').onclick=()=>document.querySelector('dialog').close();
  document.querySelector('#apply').onclick=()=>{
-  const keys=['void-active-profile','void-flight-0','void-flight-1','void-drift-0','void-drift-1'];
+  const keys=['void-active-profile','void-flight-0','void-flight-1','void-drift-0','void-drift-1','void-audio-levels'];
   try{
    localStorage.setItem('void-beta-backup',JSON.stringify(Object.fromEntries(keys.map(k=>[k,localStorage.getItem(k)]))));
   }catch{
@@ -263,6 +542,7 @@ async function prepareBeta(){
   reg.waiting.postMessage('apply');
  };
 }
+
 const engine = new Engine(GODOT_CONFIG);
 
 (function () {
@@ -331,6 +611,4 @@ const engine = new Engine(GODOT_CONFIG);
 		</script>
 	</body>
 </html>
-
-
 
