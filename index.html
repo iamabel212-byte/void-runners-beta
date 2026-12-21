@@ -116,14 +116,14 @@ dialog::backdrop{background:#010110da}button{font:inherit;font-weight:bold;backg
 		</noscript>
 
 		<div id="status">
-			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 20.1</div><div id="install">Checking flight systems</div>
+			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 21</div><div id="install">Checking flight systems</div>
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
 		</div>
 
 		<dialog><strong id="next"></strong><p id="changes"></p><button id="apply">Update now</button><button id="later">Later</button></dialog><script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":137368396,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":155162232,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 
 // Stream the long tracks on both HTTPS and LAN. Decoding an entire sector
 // song into Godot's web sample buffers at startup can exhaust a phone's RAM.
@@ -351,7 +351,7 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 				clip.gain.gain.value=clip.level*level;
 				this.effect('contact');
 			},
-			effect(id,pitch=1,trim=1) {
+			effect(id,pitch=1,trim=1,offset=0) {
 				const clip=clips.get(id);
 				if (!ctx) {
 					if (clip.jingle) scheduleMenu(0);
@@ -361,7 +361,7 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 				if (id==='key') stopClip(clips.get('resources'));
 				if (id!=='laser') stopClip(clip);
 				if (!clip.buffer) {
-					clip.pending=()=>this.effect(id,pitch,trim);
+					clip.pending=()=>this.effect(id,pitch,trim,offset);
 					return;
 				}
 				const source=ctx.createBufferSource();
@@ -380,7 +380,7 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 					if(clip.source===source) { clip.source=null; clip.release=null; }
 				};
 				const at=ctx.currentTime;
-				source.start(at);
+				source.start(at,offset);
 				if (clip.jingle) scheduleMenu(at+source.buffer.duration/pitch);
 			},
 			stopEffect(id) {
@@ -484,7 +484,7 @@ async function mountPack(progress){
  const name='index.pck';
  const pack=new Uint8Array(GODOT_CONFIG.fileSizes[name]);
  let offset=0;
- for(const file of ["pack-000.bin","pack-001.bin","pack-002.bin","pack-003.bin","pack-004.bin","pack-005.bin","pack-006.bin","pack-007.bin","pack-008.bin"]){
+ for(const file of ["pack-000.bin","pack-001.bin","pack-002.bin","pack-003.bin","pack-004.bin","pack-005.bin","pack-006.bin","pack-007.bin","pack-008.bin","pack-009.bin"]){
   const response=await fetch(file);
   if(!response.ok)throw Error('Could not load '+file+'. Reconnect and reopen Void Runners.');
   const chunk=new Uint8Array(await response.arrayBuffer());
@@ -506,7 +506,7 @@ async function startBeta(options){
  await new Promise(resolve=>requestAnimationFrame(resolve));
  return engine.start({args:['--main-pack','index.pck',...GODOT_CONFIG.args]});
 }
-const beta=window.voidBeta={build:"20.1",pending:false,offer(){
+const beta=window.voidBeta={build:"21",pending:false,offer(){
  beta.pending=false;
  document.querySelector('dialog').showModal();
 }};
