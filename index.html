@@ -116,14 +116,14 @@ dialog::backdrop{background:#010110da}button{font:inherit;font-weight:bold;backg
 		</noscript>
 
 		<div id="status">
-			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 21</div><div id="install">Checking flight systems</div>
+			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 22</div><div id="install">Checking flight systems</div>
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
 		</div>
 
 		<dialog><strong id="next"></strong><p id="changes"></p><button id="apply">Update now</button><button id="later">Later</button></dialog><script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":155162232,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":157714836,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 
 // Stream the long tracks on both HTTPS and LAN. Decoding an entire sector
 // song into Godot's web sample buffers at startup can exhaust a phone's RAM.
@@ -188,7 +188,8 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 			if (clip===clips.get('contact') && ctx.createStereoPanner) {
 				clip.pan=ctx.createStereoPanner();
 				clip.gain.connect(clip.pan).connect(effects);
-			} else if (clip===clips.get('supernova') || clip===clips.get('hull_alarm')) clip.gain.connect(supernova);
+			} else if (clip===clips.get('supernova') || clip===clips.get('hull_alarm') ||
+				clip===clips.get('solar_rise') || clip===clips.get('solar_deploy') || clip===clips.get('solar_shine')) clip.gain.connect(supernova);
 			else clip.gain.connect(clip.menu ? song : clip.jingle ? bg : effects);
 		}
 		function stopClip(clip) {
@@ -506,7 +507,7 @@ async function startBeta(options){
  await new Promise(resolve=>requestAnimationFrame(resolve));
  return engine.start({args:['--main-pack','index.pck',...GODOT_CONFIG.args]});
 }
-const beta=window.voidBeta={build:"21",pending:false,offer(){
+const beta=window.voidBeta={build:"22",pending:false,offer(){
  beta.pending=false;
  document.querySelector('dialog').showModal();
 }};
@@ -555,10 +556,24 @@ async function prepareBeta(){
   return new Promise(()=>{});
  }
  msg.textContent='Starting flight systems';
- const check=()=>reg.update().catch(()=>{});
+ // Only the title and pause screens opt in. During a flight, remember a
+ // single request without asking the worker to download the next build.
+ let inMenu=!!beta.inMenu, queued=false, checking=false;
+ function flushCheck(){
+  if(!queued||!inMenu||document.hidden||navigator.onLine===false)return;
+  queued=false;
+  if(checking||reg.installing)return;
+  checking=true;
+  reg.update().catch(()=>{}).finally(()=>{checking=false});
+ }
+ Object.defineProperty(beta,'inMenu',{
+  get(){return inMenu},
+  set(value){inMenu=!!value;flushCheck()}
+ });
+ function check(){queued=true;flushCheck()}
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()});
  window.addEventListener('online',check);
- setInterval(()=>{if(!document.hidden)check()},900000);
+ setInterval(check,900000);
  document.querySelector('#later').onclick=()=>document.querySelector('dialog').close();
  document.querySelector('#apply').onclick=()=>{
   const keys=['void-active-profile','void-flight-0','void-flight-1','void-drift-0','void-drift-1','void-audio-levels'];
