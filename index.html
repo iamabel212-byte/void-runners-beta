@@ -116,14 +116,14 @@ dialog::backdrop{background:#010110da}button{font:inherit;font-weight:bold;backg
 		</noscript>
 
 		<div id="status">
-			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 23</div><div id="install">Checking flight systems</div>
+			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 24</div><div id="install">Checking flight systems</div>
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
 		</div>
 
 		<dialog><strong id="next"></strong><p id="changes"></p><button id="apply">Update now</button><button id="later">Later</button></dialog><script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":157887988,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":158481160,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 
 // Stream the long tracks on both HTTPS and LAN. Decoding an entire sector
 // song into Godot's web sample buffers at startup can exhaust a phone's RAM.
@@ -509,7 +509,7 @@ async function startBeta(options){
  await new Promise(resolve=>requestAnimationFrame(resolve));
  return engine.start({args:['--main-pack','index.pck',...GODOT_CONFIG.args]});
 }
-const beta=window.voidBeta={build:"23",pending:false,offer(){
+const beta=window.voidBeta={build:"24",pending:false,offer(){
  beta.pending=false;
  document.querySelector('dialog').showModal();
 }};
