@@ -116,14 +116,14 @@ dialog::backdrop{background:#010110da}button{font:inherit;font-weight:bold;backg
 		</noscript>
 
 		<div id="status">
-			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 24</div><div id="install">Checking flight systems</div>
+			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 25</div><div id="install">Checking flight systems</div>
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
 		</div>
 
 		<dialog><strong id="next"></strong><p id="changes"></p><button id="apply">Update now</button><button id="later">Later</button></dialog><script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":158481160,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":200271132,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 
 // Stream the long tracks on both HTTPS and LAN. Decoding an entire sector
 // song into Godot's web sample buffers at startup can exhaust a phone's RAM.
@@ -139,6 +139,13 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 		const songGain = 0.2;
 		const musicParts = [];
 		let menuAt = null;
+		let scoreHeld = false, scoreSeek = null, launchOnInput = false;
+		function seekScore() {
+			if (scoreSeek===null || music.readyState<1) return;
+			try { music.currentTime=scoreSeek; } catch (_) { /* use the actual cursor if seeking is unavailable */ }
+			scoreSeek=null;
+		}
+		music.addEventListener('loadedmetadata',seekScore);
 		let musicVolume = 1, sfxVolume = 1;
 		function bytes(encoded) {
 			const raw = atob(encoded);
@@ -147,14 +154,15 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 			return data;
 		}
 		function play() {
-			if (ctx && menuAt===null && current && music.paused && !document.hidden) music.play().catch(()=>{});
+			if (ctx && !scoreHeld && menuAt===null && current && music.paused && !document.hidden) music.play().catch(()=>{});
 		}
 		const clips = new Map();
 		// Keep the sector element paused in place during an ordinary upgrade visit.
 		// Schedule the loop at the exact end of the decoded victory recording.
 		function scheduleMenu(when) {
-			menuAt=when;
 			const menu=clips.get('upgrade_menu');
+			if (!menu) return;
+			menuAt=when;
 			if (!ctx || !menu.buffer || menu.source) return;
 			const source=ctx.createBufferSource();
 			source.buffer=menu.buffer;
@@ -195,6 +203,7 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 			else clip.gain.connect(clip.menu ? song : clip.jingle ? bg : effects);
 		}
 		function stopClip(clip) {
+			if (!clip) return;
 			clip.pending=null;
 			if (clip.source) {
 				// Short cuts can end in the middle of a wave. Fade just the
@@ -270,6 +279,12 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 				decode();
 			}
 			if (ctx.state !== 'running') ctx.resume().catch(()=>{});
+			// Start a tap-to-fly preview inside the trusted gesture itself.
+			// An ordinary pause or a restored save must stay silent here.
+			if (launchOnInput && !document.hidden) {
+				launchOnInput=false;
+				scoreHeld=false;
+			}
 			play();
 		}
 		for (const event of ['touchstart','touchend','mousedown','click','keydown']) document.addEventListener(event,unlock,true);
@@ -287,18 +302,38 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 			},
 			stopSong() {
 				current=null;
+				scoreHeld=false;
+				scoreSeek=null;
 				music.pause();
 				this.fadeSong(1,0);
 			},
 			bufferMusic(encoded) { musicParts.push(bytes(encoded)); },
 			clearMusicBuffer() { musicParts.length=0; },
+			hasTrack(name) { return current===name && !!music.src; },
 			track(name,encoded) {
+				launchOnInput=false;
+				scoreHeld=false;
+				scoreSeek=null;
 				if (current === name) return play();
 				current = name;
 				const old = music.src;
 				music.src = URL.createObjectURL(new Blob(encoded ? [bytes(encoded)] : musicParts,{type:'audio/mpeg'}));
 				if(old) URL.revokeObjectURL(old);
 				play();
+			},
+			scoreTransport(held,seconds,fromPrompt=false) {
+				launchOnInput=held && fromPrompt;
+				scoreHeld=held;
+				if (held) music.pause();
+				if (seconds>=0) {
+					scoreSeek=seconds;
+					seekScore();
+				}
+				if (!held) play();
+			},
+			scorePosition() {
+				if (music.paused || music.seeking || music.readyState<2 || scoreSeek!==null || !ctx || ctx.state!=='running') return -1;
+				return music.currentTime;
 			},
 			// Keep pre-unlock settings and adjust playing voices without restarting them.
 			levels(musicLevel, sfxLevel) {
@@ -329,6 +364,7 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 			},
 			menu(active,resume) {
 				if (active) {
+					if (!clips.has('upgrade_menu')) return;
 					music.pause();
 					scheduleMenu(0);
 				} else {
@@ -356,6 +392,7 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 			},
 			effect(id,pitch=1,trim=1,offset=0) {
 				const clip=clips.get(id);
+				if (!clip) return;
 				if (!ctx) {
 					if (clip.jingle) scheduleMenu(0);
 					return;
@@ -385,6 +422,10 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 				const at=ctx.currentTime;
 				source.start(at,offset);
 				if (clip.jingle) scheduleMenu(at+source.buffer.duration/pitch);
+			},
+			effectPitch(id,pitch) {
+				const source=clips.get(id)?.source;
+				if (source) source.playbackRate.value=pitch;
 			},
 			stopEffect(id) {
 				const clip=clips.get(id);
@@ -487,7 +528,7 @@ async function mountPack(progress){
  const name='index.pck';
  const pack=new Uint8Array(GODOT_CONFIG.fileSizes[name]);
  let offset=0;
- for(const file of ["pack-000.bin","pack-001.bin","pack-002.bin","pack-003.bin","pack-004.bin","pack-005.bin","pack-006.bin","pack-007.bin","pack-008.bin","pack-009.bin"]){
+ for(const file of ["pack-000.bin","pack-001.bin","pack-002.bin","pack-003.bin","pack-004.bin","pack-005.bin","pack-006.bin","pack-007.bin","pack-008.bin","pack-009.bin","pack-010.bin","pack-011.bin"]){
   const response=await fetch(file);
   if(!response.ok)throw Error('Could not load '+file+'. Reconnect and reopen Void Runners.');
   const chunk=new Uint8Array(await response.arrayBuffer());
@@ -509,7 +550,7 @@ async function startBeta(options){
  await new Promise(resolve=>requestAnimationFrame(resolve));
  return engine.start({args:['--main-pack','index.pck',...GODOT_CONFIG.args]});
 }
-const beta=window.voidBeta={build:"24",pending:false,offer(){
+const beta=window.voidBeta={build:"25",pending:false,offer(){
  beta.pending=false;
  document.querySelector('dialog').showModal();
 }};
