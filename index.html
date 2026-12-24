@@ -116,14 +116,14 @@ dialog::backdrop{background:#010110da}button{font:inherit;font-weight:bold;backg
 		</noscript>
 
 		<div id="status">
-			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 27</div><div id="install">Checking flight systems</div>
+			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 28</div><div id="install">Checking flight systems</div>
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
 		</div>
 
 		<dialog><strong id="next"></strong><p id="changes"></p><button id="apply">Update now</button><button id="later">Later</button></dialog><script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":225250324,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":259398108,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 
 // Stream the long tracks on both HTTPS and LAN. Decoding an entire sector
 // song into Godot's web sample buffers at startup can exhaust a phone's RAM.
@@ -311,6 +311,7 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 			clearMusicBuffer() { musicParts.length=0; },
 			hasTrack(name) { return current===name && !!music.src; },
 			track(name,encoded) {
+if(window.beltHealth)window.beltHealth.arena=/BioHazard/i.test(name)?"G5 Bio-Nebula":/Meteor1/i.test(name)?"G4 Meteor Storm Belt":"unknown";
 				launchOnInput=false;
 				scoreHeld=false;
 				scoreSeek=null;
@@ -539,6 +540,248 @@ window.flightStorage = {
  read(key) { try { return localStorage.getItem(key) || ""; } catch { return null; } },
  write(key, value) { try { localStorage.setItem(key, value); return true; } catch { return false; } }
 };
+function installBioReport(){
+// Isolated Bio-Nebula flight only. No network or campaign profile access.
+(function(){
+ 'use strict';
+ const build='Beta '+window.voidBeta.build;
+ const viewOnly=location.pathname.endsWith('/report.html');
+ const key='vr.bio.health.1', pinned=key+'.previous', recoveryKey=key+'.recovery';
+ const now=Date.now, iso=t=>t?new Date(t).toISOString():'unknown';
+ const uid=()=>now().toString(36)+'-'+crypto.getRandomValues(new Uint32Array(1))[0].toString(36);
+ let local=true;
+ const read=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{local=false;return null}};
+ const write=(k,v)=>{try{const text=JSON.stringify(v);if(text.length>6200)throw Error();localStorage.setItem(k,text)}catch{local=false}};
+ const last=read(key), prior=read(pinned);
+ let recovery=read(recoveryKey);
+ if(typeof recovery!=='string'||recovery.length>1800)recovery='';
+ const active=r=>!!(r && r.run && r.state!=='lab');
+ const interrupted=active(last);
+ // Reading a report during a later flight must still include the pinned
+ // interruption. The latest live sample is printed under its own boot.
+ const prev=viewOnly&&prior ? prior : (interrupted?last:prior);
+ const reportOnly=viewOnly;
+ const nav=performance.getEntriesByType('navigation')[0]?.type||'unknown';
+ const state={build,nav,boot:uid(),start:now(),end:now(),run:'',state:'loading',visible:!document.hidden,
+  phone:/iPhone/.test(navigator.userAgent),standalone:!!navigator.standalone,
+  faults:{js:0,rejections:0,engine:0,loss:0,restore:0},events:[],history:[],heap:0,growths:0};
+ let lastWrite=-1e5,engaged=false,unblock,opening=false,lastFault=0;
+ const ready=new Promise(resolve=>{unblock=resolve});
+ const event=(kind,details='')=>{
+   if(state.events.length>=12)state.events.shift();
+   state.events.push([now(),kind,String(details).slice(0,78)]);
+ };
+ function flush(){
+   if(!engaged||reportOnly)return;
+   state.end=now();
+   lastWrite=performance.now();
+   write(key,state);
+ }
+ function fault(k,info){
+   if(reportOnly)return;
+   state.faults[k]++;
+   if(state.faults[k]>1&&now()-lastFault<4000)return;
+   lastFault=now();event(k,info);flush();showButton(true);
+ }
+ function frameSummary(f){
+   if(!f)return '';
+   const lines=['Sky during play • '+f.sky,'Seconds / FPS / worst ms / frames over 50 ms'];
+   for(const mode of ['animated','bloom','static']){
+     const rows=f[mode];
+     if(!rows?.some(row=>row.length))continue;
+     lines.push({animated:'Living sky',bloom:'Full bloom test',static:'Static sky test'}[mode]);
+     rows.forEach((row,i)=>{if(row.length)lines.push((['Min 1','Min 2','Min 3','Min 4','Min 5','Outside casts','Shockwave','Nova'][i])+'   '+row.join(' / '))});
+   }
+   lines.push('Cast rows cover 1.2 s after use. Overlapping windows count in both.');
+   return lines.join('\n');
+ }
+ function brief(r){
+   if(!r)return '';
+   const s=r.last||{};
+   const f=r.faults;
+   return [
+    r.build+' • Bio-Nebula beta preview • '+(r.phone?'iPhone':'other device')+' • '+(r.standalone?'standalone':'browser'),
+    'Boot '+r.boot+'   run '+(r.run||'none')+'   navigation '+r.nav,
+    iso(r.start)+' to '+iso(r.end)+' UTC • last '+(r.visible?'visible':'hidden'),
+    'Last state '+r.state+' • sample '+iso(r.at),
+    s.mode?[s.arena||"Combat lab",s.mode,'5 min',s.build,s.boosted?'Boosted':'Rank 1',s.revised?'Revised':'Original'].join(' / '):'',
+    s.mode?[(s.formation||'flight'),s.time+'s',s.kills+' kills','R'+s.rank,s.foes+' foes',s.shots+' shots',s.jam?'jam active':''].filter(Boolean).join(' • '):'',
+    'WASM capacity '+(r.heap/1048576).toFixed(1)+' MiB • '+r.growths+' growths (not total RAM)',
+    'Graphics handles '+JSON.stringify(r.gl||{}),
+    'Faults '+JSON.stringify(f),r.firstError?'First engine issue '+r.firstError:'',
+    frameSummary(s.frames),
+    'Latest sample '+JSON.stringify(s,(k,v)=>k==='frames'?undefined:v),
+    'Recent samples [seconds, kills, enemies, shots, FPS, nodes, card faces, GL high water]',
+    ...r.history.map(row=>row.join(' ')),
+    ...r.events.map(([t,k,v])=>iso(t)+' '+k+' '+v)
+   ].filter(Boolean).join('\n');
+ }
+ function recoveryText(s){
+   const r=s.recovery, n=value=>Number(value).toFixed(1);
+   const seconds=Math.floor(s.time+0.00001);
+   const duration=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+   const repairs=s.revised?'Revised':'Original';
+   return [
+    (api.arena||"Combat lab")+"  /  5 MINUTES",
+    s.pilot.replace(/ G4$/,'')+' G5 pilot • '+s.outcome+' • '+duration+' flight time • '+s.kills+(s.kills===1?' kill':' kills'),
+    ['Adaptive AI',s.boosted?'Boosted':'Rank 1',s.xp+' XP',repairs].join(' / '),
+    'Hull restored '+n(r.hull_gain)+' • Shield restored '+n(r.shield_gain),
+    'Hull lost '+n(r.hull_lost)+' • Shield lost '+n(r.shield_lost),
+    'Hull left '+n(r.hull)+' • Shield left '+n(r.shield),
+    '',
+    'HULL REPAIRS',
+    'Heal ability   '+n(r.heal),
+    'Passive        '+n(r.passive),
+    'Health pickups '+n(r.pickups),
+    'Life drain     '+n(r.drain),
+    'Bloodrush      '+n(r.bloodrush),
+    'Mining         '+n(r.mining),
+    'SHIELD REPAIRS',
+    'Recharge       '+n(r.recharge),
+    'Heal ability   '+n(r.refill),
+    '',
+    'Rank changes excluded from repairs',
+    'Hull '+n(r.rank_hull)+' • Shield '+n(r.rank_shield),
+    s.hits+' hits • '+n(s.taken)+' damage • '+s.peak+' peak enemies',
+    'Stage '+s.stage+'/5'+(api.arena==='G4 Meteor Storm Belt'?' • '+s.showers+' showers • '+s.meteor_kills+' meteor kills':''),
+    'Longest clean '+n(s.streak)+'s • '+s.mined+' rocks mined',
+    'Adaptive passes '+s.counters+' • mixed volleys '+s.mixed+' • aimed cutoffs '+s.cutoffs,
+    'Circles '+s.patterns.circle+' • straight '+s.patterns.straight+' • weaving '+s.patterns.weave+' • idle '+s.patterns.idle,
+    'Rank '+s.rank+' • '+s.picks+' picks',
+    iso(now())+' • '+build+' • '+state.run
+   ].join('\n').slice(0,1800);
+ }
+ function report(){
+   const current=engaged?state:last;
+   return ['VOID RUNNERS  /  BIO-NEBULA COMBAT LAB',
+    recovery&&!opening?recovery+'\n':'',
+    'Opened '+iso(state.start)+' • '+nav,
+    'An unfinished flight alone cannot identify a crash or memory kill.',
+    'No game saves in this lab. Samples may predate the interruption.',
+    prev?'\nLAST FLIGHT\n'+brief(prev):'',
+    current&&current.boot!==prev?.boot?'\nLATEST BOOT\n'+brief(current):'',
+    !current&&!prev&&!recovery?'No earlier record on this browser and port.':'',
+    recovery&&opening?'\n'+recovery:''
+   ].filter(Boolean).join('\n');
+ }
+ const ui=document.createElement('div');
+ ui.innerHTML=`<style>
+ #belt-log{font:15px/1.45 system-ui;color:#d7f7ff;touch-action:auto}
+ #belt-log [hidden]{display:none!important}
+ #belt-log button{background:#10223d;border:1px solid #4cc3d4;border-radius:11px;font:600 15px system-ui;color:#84f6ff;padding:9px 15px;min-height:42px;touch-action:manipulation}
+ #belt-log #belt-open{position:fixed;right:4px;top:max(5px,env(safe-area-inset-top));z-index:99;padding:6px 8px;font-size:13px;max-width:23vw}
+ #belt-panel{position:fixed;inset:0;background:#020817f7;z-index:101;display:grid;place-items:center;padding:14px}
+ #belt-panel article{width:min(100%,520px);max-height:96vh;overflow:auto}
+ #belt-log textarea{width:100%;height:44vh;box-sizing:border-box;margin:10px 0;font:13px/1.44 monospace;color:#d4efff;border:1px solid #304b68;border-radius:8px;background:#09132a;padding:10px;user-select:text!important;-webkit-user-select:text!important;-webkit-touch-callout:default;touch-action:auto}
+ #belt-log h2{color:#58f4ff;font-size:21px;margin:.2em 0}
+ #belt-copy{background:#68f3ee!important;color:#061122!important;margin-right:12px}
+ </style>
+ <button id="belt-open" hidden>Last flight</button>
+ <div id="belt-panel" hidden role="dialog" aria-modal="true"><article>
+ <h2 id="belt-heading">Last flight</h2>
+ <div id="belt-note" role="status"></div>
+ <div><button id="belt-bloom" hidden></button> <button id="belt-sky" hidden></button></div>
+ <textarea id="belt-text" readonly spellcheck="false" aria-label="Local flight report"></textarea>
+ <div><button id="belt-copy">Copy report</button><button id="belt-resume">Close</button></div>
+ </article></div>`;
+ ui.id='belt-log';document.body.appendChild(ui);
+ const get=k=>document.getElementById('belt-'+k);
+ for(const name of ['touchstart','touchmove','touchend','pointerdown','pointermove','pointerup','keydown','keyup','mousedown','mouseup','click','wheel','contextmenu'])ui.addEventListener(name,e=>e.stopPropagation());
+ function showButton(visible){get('open').hidden=!visible||reportOnly}
+ function show(waiting=false){
+   flush();opening=waiting;
+   get('sky').hidden=reportOnly||waiting||state.state!=='pause'||!state.last?.frames;
+   get('bloom').hidden=get('sky').hidden;
+   if(!get('sky').hidden)skyLabel();
+   get('text').value=report();
+   get('text').scrollTop=0;
+   get('heading').textContent=waiting?'Previous flight interrupted':recovery?'Last flight • Combat lab':'Local flight report';
+   get('note').textContent=!local?'Storage unavailable. Copy the current report before leaving.':'Only diagnostic counters are stored on this device.';
+   get('resume').textContent=waiting?'Open lab':'Close';
+   get('resume').hidden=reportOnly;
+   get('panel').hidden=false;
+ }
+ function enter(){
+   if(engaged||reportOnly)return;
+   engaged=true;
+   event('boot',nav);flush();unblock();
+ }
+ function skyLabel(){
+   get('sky').textContent=api.staticSky?'Normal sky':'Static sky';
+   get('bloom').textContent=api.fullBloom?'Normal sky':'Full bloom';
+ }
+ function toggleSky(bloom){
+   const normal=bloom?api.fullBloom:api.staticSky;
+   api.fullBloom=!normal&&bloom;
+   api.staticSky=!normal&&!bloom;
+   skyLabel();
+   const label=normal?'Normal sky':bloom?'Full bloom':'Static sky';
+   get('note').textContent=label+' on resume. This flight only.';
+   event('sky test',label);
+ }
+ get('sky').onclick=()=>toggleSky(false);
+ get('bloom').onclick=()=>toggleSky(true);
+ get('open').onclick=()=>show();
+ get('resume').onclick=()=>{get('panel').hidden=true;if(opening)enter();opening=false};
+ get('copy').onclick=async()=>{
+   const box=get('text'),note=get('note');
+   try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(box.value);note.textContent='Report copied.';return}}catch{}
+   box.focus();box.select();box.setSelectionRange(0,box.value.length);
+   let copied=false;try{copied=document.execCommand('copy')}catch{}
+   note.textContent=copied?'Report copied.':'Text selected. Touch and hold it, then choose Copy.';
+ };
+ if(reportOnly){show();return}
+ window.timedPreview=true;
+ const api=window.beltHealth={
+  get heapBytes(){return state.heap},
+  ready,
+  staticSky:false,fullBloom:false,
+  launch(){api.fullBloom=false;api.staticSky=false;state.run=uid();state.at=null;state.last=null;state.history=[];state.state='launch';event('launch',state.run);flush();showButton(false)},
+  finish(raw){
+    let s;try{s=JSON.parse(raw)}catch{return}
+    if(!s?.recovery||!['CLEARED','STOPPED','LOST'].includes(s.outcome))return;
+    recovery=recoveryText(s);
+    write(recoveryKey,recovery);
+    // A tab can close on the results screen before the next Godot tick.
+    state.state='lab';event('Dynamic result',s.outcome);flush();showButton(true);
+  },
+  sample(raw){
+    let s;try{s=JSON.parse(raw)}catch{return}
+    const changed=state.state!==s.state;
+    if(s.state!=='lab' && api.arena)s.arena=api.arena;
+    state.last=s;state.at=now();state.state=s.state;
+    if(api.graphics)state.gl=api.graphics();
+    if(changed)event(s.state,'R'+s.rank+' '+s.kills+' kills '+s.formation);
+    if(state.history.length>=9)state.history.shift();
+    state.history.push([s.time,s.kills,s.foes,s.shots,s.fps,s.nodes,s.faces,state.gl?.high||0]);
+    showButton(s.state==='pause'||s.state==='lab'||state.faults.loss>state.faults.restore);
+    if(changed||performance.now()-lastWrite>=4200)flush();
+  },
+  heap(n){if(n>state.heap&&state.heap)state.growths++;state.heap=n},
+  error(...args){
+    const text=args.join(' ').slice(0,520);
+    if(!/error|fatal|abort|out of memory|runtime trap|res:\/\//i.test(text))return;
+    const tag=text.match(/out of memory|memory access out of bounds|unreachable|script error|invalid access|stack overflow|webgl|fatal|abort|error/i)?.[0]||'location';
+    const site=text.match(/res:\/\/[\w./-]+\.gd:\d+/)?.[0];
+    if(!state.firstError)state.firstError=tag;
+    if(site&&!state.errorSite){state.errorSite=site;state.firstError+=' '+site;flush()}
+    fault('engine',tag);
+  },
+  exit(code){event('engine exit',Number(code));state.state='exit';flush();showButton(true)}
+ };
+ function kind(x){return ['WebAssembly.RuntimeError','RangeError','Error','TypeError','RuntimeError','AbortError','ReferenceError','QuotaExceededError','SecurityError'].includes(x?.name)?x.name:'other'}
+ window.addEventListener('error',e=>fault('js',kind(e.error)+' line '+(Number(e.lineno)||0)));
+ window.addEventListener('unhandledrejection',e=>fault('rejections',kind(e.reason)));
+ for(const [name,id] of [['webglcontextlost','loss'],['webglcontextrestored','restore']]){
+  document.addEventListener(name,e=>{if(e.target?.id==='canvas')fault(id,name)},true);
+ }
+ for(const type of ['pagehide','pageshow'])window.addEventListener(type,e=>{state.visible=!document.hidden;event(type,'persisted '+e.persisted);flush()});
+ document.addEventListener('visibilitychange',()=>{state.visible=!document.hidden;event('visible',state.visible);flush()});
+ if(interrupted){write(pinned,last);show(true)}
+ else enter();
+})();
+
+}
 const sw=navigator.serviceWorker;
 // Load the WASM first and then fill one pack allocation in place. Going
 // through a synthetic 137 MB service worker response can double the peak.
@@ -546,7 +789,7 @@ async function mountPack(progress){
  const name='index.pck';
  const pack=new Uint8Array(GODOT_CONFIG.fileSizes[name]);
  let offset=0;
- for(const file of ["pack-000.bin","pack-001.bin","pack-002.bin","pack-003.bin","pack-004.bin","pack-005.bin","pack-006.bin","pack-007.bin","pack-008.bin","pack-009.bin","pack-010.bin","pack-011.bin","pack-012.bin","pack-013.bin"]){
+ for(const file of ["pack-000.bin","pack-001.bin","pack-002.bin","pack-003.bin","pack-004.bin","pack-005.bin","pack-006.bin","pack-007.bin","pack-008.bin","pack-009.bin","pack-010.bin","pack-011.bin","pack-012.bin","pack-013.bin","pack-014.bin","pack-015.bin"]){
   const response=await fetch(file);
   if(!response.ok)throw Error('Could not load '+file+'. Reconnect and reopen Void Runners.');
   const chunk=new Uint8Array(await response.arrayBuffer());
@@ -558,6 +801,11 @@ async function mountPack(progress){
  engine.copyToFS(name,pack.buffer);
 }
 async function startBeta(options){
+ // Register the disposable recorder after installation's initial reload.
+ if(location.search==='?biocombat'){
+  installBioReport();
+  await window.beltHealth.ready;
+ }
  const msg=document.querySelector('#install');
  const bar=document.querySelector('#status-progress');
  bar.removeAttribute('value');
@@ -568,10 +816,21 @@ async function startBeta(options){
  await new Promise(resolve=>requestAnimationFrame(resolve));
  return engine.start({args:['--main-pack','index.pck',...GODOT_CONFIG.args]});
 }
-const beta=window.voidBeta={build:"27",pending:false,offer(){
+const beta=window.voidBeta={build:"28",pending:false,previews:true,
+ openPreview(choice){
+  // A fresh page keeps preview pilots and the campaign separate.
+  if(choice==='home')location.replace('./');
+  else if(choice==='bio')location.replace('./?biocombat');
+  else if(choice==='chase')location.replace('./?chase=5');
+ },
+ offer(){
  beta.pending=false;
  document.querySelector('dialog').showModal();
 }};
+if(location.search==='?biocombat'){
+ GODOT_CONFIG.onPrintError=(...args)=>{window.beltHealth?.error(...args);console.error(...args)};
+ GODOT_CONFIG.onExit=code=>window.beltHealth?.exit(code);
+}
 async function prepareBeta(){
  if(!sw) throw Error('Open the secure beta link in Safari to install Void Runners.');
  const msg=document.querySelector('#install');
@@ -687,6 +946,7 @@ const engine = new Engine(GODOT_CONFIG);
 	}
 
 	function displayFailureNotice(err) {
+window.beltHealth?.error("fatal",err);
 		console.error(err);
 		if (err instanceof Error) {
 			setStatusNotice(err.message);
