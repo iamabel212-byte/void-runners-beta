@@ -116,14 +116,14 @@ dialog::backdrop{background:#010110da}button{font:inherit;font-weight:bold;backg
 		</noscript>
 
 		<div id="status">
-			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 25</div><div id="install">Checking flight systems</div>
+			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 26</div><div id="install">Checking flight systems</div>
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
 		</div>
 
 		<dialog><strong id="next"></strong><p id="changes"></p><button id="apply">Update now</button><button id="later">Later</button></dialog><script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":200271132,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":212207640,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 
 // Stream the long tracks on both HTTPS and LAN. Decoding an entire sector
 // song into Godot's web sample buffers at startup can exhaust a phone's RAM.
@@ -200,7 +200,7 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 				clip===clips.get('solar_rise') || clip===clips.get('solar_deploy') || clip===clips.get('solar_shine') ||
 				clip===clips.get('wheel_open') || clip===clips.get('wheel_tick') ||
 				clip===clips.get('wheel_lock') || clip===clips.get('wheel_close')) clip.gain.connect(supernova);
-			else clip.gain.connect(clip.menu ? song : clip.jingle ? bg : effects);
+			else clip.gain.connect(clip.menu ? song : (clip.jingle || clip.filmMusic) ? bg : effects);
 		}
 		function stopClip(clip) {
 			if (!clip) return;
@@ -383,6 +383,23 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 				clips.set(id,clip);
 				prepare(clip);
 			},
+			// Short synchronized cinematic stems are decoded only while on stage.
+			loadFilm(id,encoded,rate,channels,level,filmMusic) {
+				const clip={raw:bytes(encoded),rate,channels,level,film:true,filmMusic};
+				clips.set(id,clip);
+				prepare(clip);
+			},
+			filmPosition(id) {
+				const clip=clips.get(id);
+				if (!ctx || ctx.state!=='running' || !clip?.film || !clip.source) return -1;
+				return ctx.currentTime-clip.filmAt;
+			},
+			forgetFilm(id) {
+				const clip=clips.get(id);
+				if (!clip?.film) return;
+				stopClip(clip);
+				clips.delete(id);
+			},
 			contact(pan,level) {
 				if (!ctx || muted || document.hidden) return;
 				const clip=clips.get('contact');
@@ -397,7 +414,7 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 					if (clip.jingle) scheduleMenu(0);
 					return;
 				}
-				if (!clip.jingle && (muted || document.hidden)) return;
+				if (!clip.jingle && ((!clip.film && muted) || document.hidden)) return;
 				if (id==='key') stopClip(clips.get('resources'));
 				if (id!=='laser') stopClip(clip);
 				if (!clip.buffer) {
@@ -408,18 +425,19 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 				clip.source=source;
 				source.buffer=clip.buffer;
 				source.playbackRate.value=pitch;
-				if (trim===1 && id!=='mining_beam') source.connect(clip.gain);
+				if (trim===1 && id!=='mining_beam' && !clip.film) source.connect(clip.gain);
 				else {
 					// Apply trim only to this voice, keeping the Bay's shared gain intact.
 					const gain=ctx.createGain();
 					gain.gain.value=trim;
-					if (id==='mining_beam') clip.release=gain.gain;
+					if (id==='mining_beam' || clip.film) clip.release=gain.gain;
 					source.connect(gain).connect(clip.gain);
 				}
 				source.onended=()=>{
 					if(clip.source===source) { clip.source=null; clip.release=null; }
 				};
 				const at=ctx.currentTime;
+				if (clip.film) clip.filmAt=at-offset;
 				source.start(at,offset);
 				if (clip.jingle) scheduleMenu(at+source.buffer.duration/pitch);
 			},
@@ -528,7 +546,7 @@ async function mountPack(progress){
  const name='index.pck';
  const pack=new Uint8Array(GODOT_CONFIG.fileSizes[name]);
  let offset=0;
- for(const file of ["pack-000.bin","pack-001.bin","pack-002.bin","pack-003.bin","pack-004.bin","pack-005.bin","pack-006.bin","pack-007.bin","pack-008.bin","pack-009.bin","pack-010.bin","pack-011.bin"]){
+ for(const file of ["pack-000.bin","pack-001.bin","pack-002.bin","pack-003.bin","pack-004.bin","pack-005.bin","pack-006.bin","pack-007.bin","pack-008.bin","pack-009.bin","pack-010.bin","pack-011.bin","pack-012.bin"]){
   const response=await fetch(file);
   if(!response.ok)throw Error('Could not load '+file+'. Reconnect and reopen Void Runners.');
   const chunk=new Uint8Array(await response.arrayBuffer());
@@ -550,7 +568,7 @@ async function startBeta(options){
  await new Promise(resolve=>requestAnimationFrame(resolve));
  return engine.start({args:['--main-pack','index.pck',...GODOT_CONFIG.args]});
 }
-const beta=window.voidBeta={build:"25",pending:false,offer(){
+const beta=window.voidBeta={build:"26",pending:false,offer(){
  beta.pending=false;
  document.querySelector('dialog').showModal();
 }};
