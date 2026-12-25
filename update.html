@@ -19,7 +19,7 @@
 <main>
  <img src="icon-512.png" alt="">
  <h1>VOID RUNNERS</h1>
- <small>BETA &nbsp; / &nbsp; BUILD 28</small>
+ <small>BETA &nbsp; / &nbsp; BUILD 29</small>
  <progress></progress>
  <p role="status">Checking the installed version…</p>
  <button hidden onclick="location.reload()">Try again</button>
@@ -55,7 +55,7 @@ async function update(){
   sw.addEventListener('message',e=>{
    if(e.source!==worker||!e.data?.build)return;
    clearTimeout(timer);
-   if(e.data.build==='28')resolve();
+   if(e.data.build==='29')resolve();
    else reject(Error('The new build is still reaching this device. Try again shortly.'));
   });
   worker.postMessage('version');

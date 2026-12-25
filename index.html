@@ -116,14 +116,14 @@ dialog::backdrop{background:#010110da}button{font:inherit;font-weight:bold;backg
 		</noscript>
 
 		<div id="status">
-			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 28</div><div id="install">Checking flight systems</div>
+			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 29</div><div id="install">Checking flight systems</div>
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
 		</div>
 
 		<dialog><strong id="next"></strong><p id="changes"></p><button id="apply">Update now</button><button id="later">Later</button></dialog><script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":259398108,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":268216732,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 
 // Stream the long tracks on both HTTPS and LAN. Decoding an entire sector
 // song into Godot's web sample buffers at startup can exhaust a phone's RAM.
@@ -140,6 +140,60 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 		const musicParts = [];
 		let menuAt = null;
 		let scoreHeld = false, scoreSeek = null, launchOnInput = false;
+		// The solo is a single 32-bar performance. HTML media loops can stall
+		// between passes, so use the audio clock for this one encounter only.
+		// Keep every other long track streamed and release the PCM on exit.
+		const soloDuration=3880421/48000;
+		let solo=null, queuedSolo=null;
+		function soloTime() {
+			const elapsed=solo.since===null ? 0 : ctx.currentTime-solo.since;
+			return (solo.offset+elapsed)%soloDuration;
+		}
+		function holdMusic() {
+			music.pause();
+			if (!solo) return;
+			solo.offset=soloTime();
+			solo.since=null;
+			if (solo.source) {
+				solo.source.stop();
+				solo.source.disconnect();
+				solo.source=null;
+			}
+		}
+		function decodeSolo(take) {
+			if (!ctx || take.loading || take.buffer || take.failed) return;
+			take.loading=true;
+			take.file.arrayBuffer().then(data=>ctx.decodeAudioData(data)).then(buffer=>{
+				if (solo!==take && queuedSolo!==take) return;
+				// Some MP3 decoders expose LAME's delay and end padding.
+				const extra=Math.round((buffer.duration-soloDuration)*48000);
+				take.trim=extra>1105 ? 1105/48000 : 0;
+				if (extra < -2 || extra>3456) throw Error('Unexpected solo length');
+				take.buffer=buffer;
+				if (solo===take) play();
+			}).catch(()=>{
+				take.failed=true;
+				if (solo!==take) return;
+				// A refused decode still leaves the regular stream available.
+				scoreSeek=soloTime();
+				solo=null;
+				seekScore();
+				play();
+			});
+		}
+		function startSolo(take) {
+			if (take.since===null) take.since=ctx.currentTime;
+			if (take.source) return;
+			if (!take.buffer) return decodeSolo(take);
+			const node=ctx.createBufferSource();
+			node.buffer=take.buffer;
+			node.loop=true;
+			node.loopStart=take.trim;
+			node.loopEnd=Math.min(take.buffer.duration,take.trim+soloDuration);
+			node.connect(song);
+			node.start(0,take.trim+soloTime());
+			take.source=node;
+		}
 		function seekScore() {
 			if (scoreSeek===null || music.readyState<1) return;
 			try { music.currentTime=scoreSeek; } catch (_) { /* use the actual cursor if seeking is unavailable */ }
@@ -154,7 +208,9 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 			return data;
 		}
 		function play() {
-			if (ctx && !scoreHeld && menuAt===null && current && music.paused && !document.hidden) music.play().catch(()=>{});
+			if (!ctx || scoreHeld || menuAt!==null || !current || document.hidden) return;
+			if (solo) startSolo(solo);
+			else if (music.paused) music.play().catch(()=>{});
 		}
 		const clips = new Map();
 		// Keep the sector element paused in place during an ordinary upgrade visit.
@@ -279,6 +335,7 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 				decode();
 			}
 			if (ctx.state !== 'running') ctx.resume().catch(()=>{});
+			if (queuedSolo) decodeSolo(queuedSolo);
 			// Start a tap-to-fly preview inside the trusted gesture itself.
 			// An ordinary pause or a restored save must stay silent here.
 			if (launchOnInput && !document.hidden) {
@@ -288,7 +345,7 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 			play();
 		}
 		for (const event of ['touchstart','touchend','mousedown','click','keydown']) document.addEventListener(event,unlock,true);
-		document.addEventListener('visibilitychange',()=>{if(document.hidden) music.pause(); else play();});
+		document.addEventListener('visibilitychange',()=>{if(document.hidden) holdMusic(); else play();});
 		return {
 			supernovaMix,
 			// Leave the music slider and jingle live while the looping song fades.
@@ -301,14 +358,20 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 				if (duration) gain.linearRampToValueAtTime(songGain*factor, now+duration);
 			},
 			stopSong() {
+				holdMusic();
+				solo=null;
 				current=null;
 				scoreHeld=false;
 				scoreSeek=null;
-				music.pause();
 				this.fadeSong(1,0);
 			},
 			bufferMusic(encoded) { musicParts.push(bytes(encoded)); },
-			clearMusicBuffer() { musicParts.length=0; },
+			prepareSolo() {
+				// Warm up under the spoken intro so the first kick isn't lost.
+				queuedSolo={file:new Blob(musicParts,{type:'audio/mpeg'}),offset:0,since:null};
+				decodeSolo(queuedSolo);
+			},
+			clearMusicBuffer() { musicParts.length=0; queuedSolo=null; },
 			hasTrack(name) { return current===name && !!music.src; },
 			track(name,encoded) {
 if(window.beltHealth)window.beltHealth.arena=/BioHazard/i.test(name)?"G5 Bio-Nebula":/Meteor1/i.test(name)?"G4 Meteor Storm Belt":"unknown";
@@ -316,23 +379,33 @@ if(window.beltHealth)window.beltHealth.arena=/BioHazard/i.test(name)?"G5 Bio-Neb
 				scoreHeld=false;
 				scoreSeek=null;
 				if (current === name) return play();
+				holdMusic();
 				current = name;
 				const old = music.src;
-				music.src = URL.createObjectURL(new Blob(encoded ? [bytes(encoded)] : musicParts,{type:'audio/mpeg'}));
+				const isSolo=name==='res://audio/Starbreaker.mp3';
+				// Wait for the director's initial play/seek. Starting here too
+				// would play the kick twice or leak it under a restored pause.
+				scoreHeld=isSolo;
+				const ready=isSolo && !encoded && queuedSolo;
+				const file=ready ? ready.file : new Blob(encoded ? [bytes(encoded)] : musicParts,{type:'audio/mpeg'});
+				solo=isSolo && !ready?.failed ? (ready || {file,offset:0,since:null}) : null;
+				music.src = URL.createObjectURL(file);
 				if(old) URL.revokeObjectURL(old);
 				play();
 			},
 			scoreTransport(held,seconds,fromPrompt=false) {
 				launchOnInput=held && fromPrompt;
 				scoreHeld=held;
-				if (held) music.pause();
-				if (seconds>=0) {
+				if (held || (solo && seconds>=0)) holdMusic();
+				if (solo && seconds>=0) solo.offset=seconds%soloDuration;
+				else if (seconds>=0) {
 					scoreSeek=seconds;
 					seekScore();
 				}
 				if (!held) play();
 			},
 			scorePosition() {
+				if (solo) return solo.source && ctx.state==='running' ? soloTime() : -1;
 				if (music.paused || music.seeking || music.readyState<2 || scoreSeek!==null || !ctx || ctx.state!=='running') return -1;
 				return music.currentTime;
 			},
@@ -366,7 +439,7 @@ if(window.beltHealth)window.beltHealth.arena=/BioHazard/i.test(name)?"G5 Bio-Neb
 			menu(active,resume) {
 				if (active) {
 					if (!clips.has('upgrade_menu')) return;
-					music.pause();
+					holdMusic();
 					scheduleMenu(0);
 				} else {
 					menuAt=null;
@@ -816,7 +889,7 @@ async function startBeta(options){
  await new Promise(resolve=>requestAnimationFrame(resolve));
  return engine.start({args:['--main-pack','index.pck',...GODOT_CONFIG.args]});
 }
-const beta=window.voidBeta={build:"28",pending:false,previews:true,
+const beta=window.voidBeta={build:"29",pending:false,previews:true,
  openPreview(choice){
   // A fresh page keeps preview pilots and the campaign separate.
   if(choice==='home')location.replace('./');
