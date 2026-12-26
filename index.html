@@ -116,14 +116,14 @@ dialog::backdrop{background:#010110da}button{font:inherit;font-weight:bold;backg
 		</noscript>
 
 		<div id="status">
-			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 35</div><div id="install">Checking flight systems</div>
+			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 36</div><div id="install">Checking flight systems</div>
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
 		</div>
 
 		<dialog><strong id="next"></strong><p id="changes"></p><button id="apply">Update now</button><button id="later">Later</button></dialog><script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":293293428,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":298034740,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 
 // Stream the long tracks on both HTTPS and LAN. Decoding an entire sector
 // song into Godot's web sample buffers at startup can exhaust a phone's RAM.
@@ -133,8 +133,12 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 		const music = new Audio();
 		music.loop = true;
 		music.playsInline = true;
-		let ctx, master, bg, song, effects, pulseBuffer, pulseBytes, current, muted = false;
-		let flight, flightGain, lowpass, supernova;
+		// Natural pitch bends avoid time-stretch artifacts in slow motion.
+		music.preservesPitch = false;
+		if ('webkitPreservesPitch' in music) music.webkitPreservesPitch=false;
+		let worldRate=1;
+		let ctx, master, bg, song, scoreGate, effects, pulseBuffer, pulseBytes, current, muted = false;
+		let flight, flightGain, lowpass, supernova, scoreCue;
 		let flightLevel = 1, cutoff = 20000, filtered = false;
 		const songGain = 0.2;
 		const musicParts = [];
@@ -159,7 +163,19 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 			const elapsed=solo.since===null ? 0 : ctx.currentTime-solo.since;
 			return (solo.offset+elapsed)%solo.duration;
 		}
+		// The director holds the score in place. Only world SFX change pitch.
+		function dilationRate(rate) {
+			if (rate===worldRate) return;
+			worldRate=rate;
+			for (const clip of clips.values()) {
+				if (clip.world && clip.source)
+					clip.source.playbackRate.value=clip.pitch*rate;
+			}
+		}
 		function holdMusic() {
+			// Silence the graph before pausing the stream. A browser can
+			// keep outputting buffered audio after its media clock stops.
+			if (scoreGate) scoreGate.gain.value=0;
 			music.pause();
 			if (!solo) return;
 			solo.offset=soloTime();
@@ -204,7 +220,7 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 			node.loop=true;
 			node.loopStart=take.trim;
 			node.loopEnd=Math.min(take.buffer.duration,take.trim+take.duration);
-			node.connect(song);
+			node.connect(scoreGate);
 			node.start(0,take.trim+soloTime());
 			take.source=node;
 		}
@@ -223,6 +239,7 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 		}
 		function play() {
 			if (!ctx || scoreHeld || menuAt!==null || !current || document.hidden) return;
+			scoreGate.gain.value=1;
 			if (solo) startSolo(solo);
 			else if (music.paused) music.play().catch(()=>{});
 		}
@@ -266,7 +283,11 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 			if (clip===clips.get('contact') && ctx.createStereoPanner) {
 				clip.pan=ctx.createStereoPanner();
 				clip.gain.connect(clip.pan).connect(effects);
+			} else if (clip===clips.get('redline_rise') || clip===clips.get('redline_choir')) {
+				clip.gain.connect(scoreCue);
 			} else if (clip===clips.get('supernova') || clip===clips.get('hull_alarm') ||
+				clip===clips.get('redline_shutdown') ||
+				clip===clips.get('redline_deploy') || clip===clips.get('redline_charge') || clip===clips.get('redline_fire') ||
 				clip===clips.get('solar_rise') || clip===clips.get('solar_deploy') || clip===clips.get('solar_shine') ||
 				clip===clips.get('wheel_open') || clip===clips.get('wheel_tick') ||
 				clip===clips.get('wheel_lock') || clip===clips.get('wheel_close')) clip.gain.connect(supernova);
@@ -337,6 +358,9 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 				supernova=ctx.createGain();
 				supernova.gain.value=sfxVolume;
 				supernova.connect(master);
+				scoreCue=ctx.createGain();
+				scoreCue.gain.value=musicVolume;
+				scoreCue.connect(master);
 				bg = ctx.createGain();
 				bg.gain.value = musicVolume;
 				song = ctx.createGain();
@@ -345,7 +369,11 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 				effects.gain.value = sfxVolume;
 				effects.connect(flight);
 				clips.forEach(prepare);
-				ctx.createMediaElementSource(music).connect(song).connect(bg).connect(flight);
+				// Only flight music is gated. Menu music, SFX and cinematic
+				// cues keep their own routing and the player's volume levels.
+				scoreGate=ctx.createGain();
+				scoreGate.gain.value=0;
+				ctx.createMediaElementSource(music).connect(scoreGate).connect(song).connect(bg).connect(flight);
 				decode();
 			}
 			if (ctx.state !== 'running') ctx.resume().catch(()=>{});
@@ -455,7 +483,7 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 		for (const event of ['touchstart','touchend','mousedown','click','keydown']) document.addEventListener(event,unlock,true);
 		document.addEventListener('visibilitychange',()=>{if(document.hidden) holdMusic(); else play();});
 		return {
-			supernovaMix, openGerminal,
+			supernovaMix, openGerminal, dilationRate,
 			// Leave the music slider and jingle live while the looping song fades.
 			fadeSong(factor,duration,from) {
 				if (!song) return;
@@ -545,6 +573,7 @@ if(window.beltHealth)window.beltHealth.arena=/BioHazard/i.test(name)?"G5 Bio-Neb
 				musicVolume = musicLevel;
 				sfxVolume = sfxLevel;
 				if (bg) bg.gain.value = musicVolume;
+				if (scoreCue) scoreCue.gain.value = musicVolume;
 				if (effects) effects.gain.value = sfxVolume;
 				if (supernova) supernova.gain.value = sfxVolume;
 			},
@@ -583,8 +612,8 @@ if(window.beltHealth)window.beltHealth.arena=/BioHazard/i.test(name)?"G5 Bio-Neb
 				clips.set(id,clip);
 				prepare(clip);
 			},
-			loadEffect(id,encoded,rate,channels,level) {
-				const clip={raw:bytes(encoded),rate,channels,level};
+			loadEffect(id,encoded,rate,channels,level,world=false) {
+				const clip={raw:bytes(encoded),rate,channels,level,world};
 				clips.set(id,clip);
 				prepare(clip);
 			},
@@ -629,13 +658,15 @@ if(window.beltHealth)window.beltHealth.arena=/BioHazard/i.test(name)?"G5 Bio-Neb
 				const source=ctx.createBufferSource();
 				clip.source=source;
 				source.buffer=clip.buffer;
-				source.playbackRate.value=pitch;
-				if (trim===1 && id!=='mining_beam' && !clip.film) source.connect(clip.gain);
+				clip.pitch=pitch;
+				source.playbackRate.value=pitch*(clip.world ? worldRate : 1);
+				const releaseVoice=id==='mining_beam' || id.startsWith('dilation_') || clip.film;
+				if (trim===1 && !releaseVoice) source.connect(clip.gain);
 				else {
 					// Apply trim only to this voice, keeping the Bay's shared gain intact.
 					const gain=ctx.createGain();
 					gain.gain.value=trim;
-					if (id==='mining_beam' || clip.film) clip.release=gain.gain;
+					if (releaseVoice) clip.release=gain.gain;
 					source.connect(gain).connect(clip.gain);
 				}
 				source.onended=()=>{
@@ -647,8 +678,10 @@ if(window.beltHealth)window.beltHealth.arena=/BioHazard/i.test(name)?"G5 Bio-Neb
 				if (clip.jingle) scheduleMenu(at+source.buffer.duration/pitch);
 			},
 			effectPitch(id,pitch) {
-				const source=clips.get(id)?.source;
-				if (source) source.playbackRate.value=pitch;
+				const clip=clips.get(id);
+				if (!clip?.source) return;
+				clip.pitch=pitch;
+				clip.source.playbackRate.value=pitch*(clip.world ? worldRate : 1);
 			},
 			stopEffect(id) {
 				const clip=clips.get(id);
@@ -1020,7 +1053,7 @@ async function startBeta(options){
  await new Promise(resolve=>requestAnimationFrame(resolve));
  return engine.start({args:['--main-pack','index.pck',...GODOT_CONFIG.args]});
 }
-const beta=window.voidBeta={build:"35",pending:false,previews:true,
+const beta=window.voidBeta={build:"36",pending:false,previews:true,
  openPreview(choice){
   // A fresh page keeps preview pilots and the campaign separate.
   if(choice==='home')location.replace('./');
