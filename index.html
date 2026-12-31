@@ -116,14 +116,14 @@ dialog::backdrop{background:#010110da}button{font:inherit;font-weight:bold;backg
 		</noscript>
 
 		<div id="status">
-			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 43</div><div id="install">Checking flight systems</div>
+			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 44</div><div id="install">Checking flight systems</div>
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
 		</div>
 
 		<dialog><strong id="next"></strong><p id="changes"></p><button id="apply">Update now</button><button id="later">Later</button></dialog><script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":350285052,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":387147168,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 
 // Stream the long tracks on both HTTPS and LAN. Decoding an entire sector
 // song into Godot's web sample buffers at startup can exhaust a phone's RAM.
@@ -153,6 +153,7 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 			[soundcheck,{frames:3880421,rate:48000}],
 			['res://meteor/finale/Headliner.mp3',{frames:3993600,rate:48000}],
 			['res://meteor/finale/Shredder.mp3',{frames:3840000,rate:48000}],
+			['res://husk/abyss_theme.mp3',{frames:7503360,rate:48000}],
 			// Start on the drop. These cues follow the phase, not a beat director.
 			['res://frozen/sovereign/Crown.mp3',{frames:3763200,rate:48000,auto:true}],
 			['res://frozen/sovereign/Rage.mp3',{frames:6835200,rate:48000,auto:true}]
@@ -548,11 +549,11 @@ if(window.beltHealth)window.beltHealth.arena=/BioHazard/i.test(name)?"G5 Bio-Neb
 				if (finale) queuedSolo=null;
 				const file=ready ? ready.file : new Blob(encoded ? [bytes(encoded)] : musicParts,{type:'audio/mpeg'});
 				solo=isSolo && !ready?.failed ? (ready || performanceTake(name,file)) : null;
-				music.preload=(finale || solo?.auto) ? 'none' : 'auto';
+				music.preload=solo && (finale || solo.auto) ? 'none' : 'auto';
 				music.src = URL.createObjectURL(file);
 				if(old) URL.revokeObjectURL(old);
 				// Start decoding under the phase cut without starting the clock.
-				if (finale) decodeSolo(solo);
+				if (finale && solo) decodeSolo(solo);
 				play();
 			},
 			scoreTransport(held,seconds,fromPrompt=false) {
@@ -1031,7 +1032,7 @@ async function mountPack(progress){
  const name='index.pck';
  const pack=new Uint8Array(GODOT_CONFIG.fileSizes[name]);
  let offset=0;
- for(const file of ["pack-000.bin","pack-001.bin","pack-002.bin","pack-003.bin","pack-004.bin","pack-005.bin","pack-006.bin","pack-007.bin","pack-008.bin","pack-009.bin","pack-010.bin","pack-011.bin","pack-012.bin","pack-013.bin","pack-014.bin","pack-015.bin","pack-016.bin","pack-017.bin","pack-018.bin","pack-019.bin","pack-020.bin"]){
+ for(const file of ["pack-000.bin","pack-001.bin","pack-002.bin","pack-003.bin","pack-004.bin","pack-005.bin","pack-006.bin","pack-007.bin","pack-008.bin","pack-009.bin","pack-010.bin","pack-011.bin","pack-012.bin","pack-013.bin","pack-014.bin","pack-015.bin","pack-016.bin","pack-017.bin","pack-018.bin","pack-019.bin","pack-020.bin","pack-021.bin","pack-022.bin","pack-023.bin"]){
   const response=await fetch(file);
   if(!response.ok)throw Error('Could not load '+file+'. Reconnect and reopen Void Runners.');
   const chunk=new Uint8Array(await response.arrayBuffer());
@@ -1058,7 +1059,7 @@ async function startBeta(options){
  await new Promise(resolve=>requestAnimationFrame(resolve));
  return engine.start({args:['--main-pack','index.pck',...GODOT_CONFIG.args]});
 }
-const beta=window.voidBeta={build:"43",pending:false,previews:true,
+const beta=window.voidBeta={build:"44",pending:false,previews:true,
  openPreview(choice){
   // A fresh page keeps preview pilots and the campaign separate.
   if(choice==='home')location.replace('./');
