@@ -116,14 +116,14 @@ dialog::backdrop{background:#010110da}button{font:inherit;font-weight:bold;backg
 		</noscript>
 
 		<div id="status">
-			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 49</div><div id="install">Checking flight systems</div>
+			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 50</div><div id="install">Checking flight systems</div>
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
 		</div>
 
 		<dialog><strong id="next"></strong><p id="changes"></p><button id="apply">Update now</button><button id="later">Later</button></dialog><script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":396877084,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":396907236,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 
 // Stream the long tracks on both HTTPS and LAN. Decoding an entire sector
 // song into Godot's web sample buffers at startup can exhaust a phone's RAM.
@@ -822,6 +822,48 @@ window.cardMotion = (() => {
 	if (capable) document.addEventListener('visibilitychange', sync);
 	return motion;
 })();
+// Only the ten-minute Dev Test can request this. If the OS declines, the
+// instrument reports that instead of simulating input or changing settings.
+window.flightHeat = (() => {
+	let token = 0, lock = null, timer = 0;
+	function release() {
+		++token;
+		clearTimeout(timer);
+		document.removeEventListener('visibilitychange', watch);
+		window.removeEventListener('pagehide', interrupt);
+		const held = lock;
+		lock = null;
+		if (held) held.release().catch(()=>{});
+		api.state = 'idle';
+	}
+	function interrupt() { api.interrupted = true; release(); }
+	function watch() { if (document.hidden) interrupt(); }
+	const api = {
+		state:'idle', interrupted:false, sample:'',
+		async begin() {
+			release();
+			const id = token;
+			api.interrupted = false;
+			api.sample = '';
+			if (document.hidden) { interrupt(); return; }
+			document.addEventListener('visibilitychange', watch);
+			window.addEventListener('pagehide', interrupt);
+			timer = setTimeout(interrupt, 660000);
+			api.state = 'requesting';
+			try {
+				const handle = await navigator.wakeLock.request('screen');
+				if (token !== id) { await handle.release(); return; }
+				lock = handle;
+				api.state = handle.released ? 'unavailable' : 'awake';
+				handle.addEventListener('release', () => {
+					if (token === id) { api.state = 'unavailable'; lock = null; }
+				}, {once:true});
+			} catch { if (token === id) api.state = 'unavailable'; }
+		},
+		release
+	};
+	return api;
+})();
 window.flightStorage = {
  read(key) { try { return localStorage.getItem(key) || ""; } catch { return null; } },
  write(key, value) { try { localStorage.setItem(key, value); return true; } catch { return false; } }
@@ -1102,7 +1144,7 @@ async function startBeta(options){
  await new Promise(resolve=>requestAnimationFrame(resolve));
  return engine.start({args:['--main-pack','index.pck',...GODOT_CONFIG.args]});
 }
-const beta=window.voidBeta={build:"49",pending:false,previews:true,
+const beta=window.voidBeta={build:"50",pending:false,previews:true,
  openPreview(choice){
   // A fresh page keeps preview pilots and the campaign separate.
   if(choice==='home')location.replace('./');
