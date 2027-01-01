@@ -116,14 +116,14 @@ dialog::backdrop{background:#010110da}button{font:inherit;font-weight:bold;backg
 		</noscript>
 
 		<div id="status">
-			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 51</div><div id="install">Checking flight systems</div>
+			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 52</div><div id="install">Checking flight systems</div>
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
 		</div>
 
 		<dialog><strong id="next"></strong><p id="changes"></p><button id="apply">Update now</button><button id="later">Later</button></dialog><script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":399475528,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":404752412,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 
 // Stream the long tracks on both HTTPS and LAN. Decoding an entire sector
 // song into Godot's web sample buffers at startup can exhaust a phone's RAM.
@@ -250,6 +250,51 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 			else if (music.paused) music.play().catch(()=>{});
 		}
 		const clips = new Map();
+		// Viper voices overlap. Keep them out of the single-source clip registry
+		// so they can't interrupt each other or mark the main audio bank as loaded.
+		const viperClips = new Map(), viperLive = new Set();
+		window.pulseSound = {
+			has(key) { return viperClips.has(key); },
+			register(key,encoded,rate) {
+				if (viperClips.has(key)) return;
+				const clip={raw:bytes(encoded),channels:1,rate,viper:true};
+				viperClips.set(key,clip);
+				prepare(clip);
+			},
+			cue(key,volume,pitch) {
+				if (!ctx || ctx.state!=='running' || muted || !sfxVolume || document.hidden) return;
+				// Keep six voices available for repairs, damage and reactor input
+				// even at maximum fire rate with all Pulse layers enabled.
+				if (viperLive.size >= (key.startsWith('pulse_') ? 18 : 24)) return;
+				const clip=viperClips.get(key);
+				if (!clip || !clip.buffer) return;
+				const source=ctx.createBufferSource(), gain=ctx.createGain();
+				source.buffer=clip.buffer;
+				source.playbackRate.value=Math.max(.35,Math.min(1.5,pitch));
+				gain.gain.value=Math.max(0,Math.min(.26,volume));
+				source.connect(gain).connect(effects);
+				const voice={source,gain,key};
+				viperLive.add(voice);
+				source.onended=()=>{
+					viperLive.delete(voice);
+					source.disconnect();
+					gain.disconnect();
+				};
+				source.start();
+			},
+			stop(prefix='') {
+				if (!viperLive.size) return;
+				const now=ctx.currentTime;
+				for (const voice of viperLive) {
+					const {source,gain,key}=voice;
+					if (prefix && !key.startsWith(prefix)) continue;
+					viperLive.delete(voice);
+					gain.gain.setValueAtTime(gain.gain.value,now);
+					gain.gain.linearRampToValueAtTime(0,now+.006);
+					source.stop(now+.007);
+				}
+			}
+		};
 		// The bay uses the same SFX graph as the game. A visit can begin
 		// before the first trusted gesture on the preview route.
 		let hangarBed=null;
@@ -304,6 +349,7 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 				}
 			}
 			clip.raw=null;
+			if (clip.viper) return; // Per-voice gain is applied only while playing.
 			clip.gain=ctx.createGain();
 			clip.gain.gain.value=clip.level;
 			if (clip===clips.get('contact') && ctx.createStereoPanner) {
@@ -395,6 +441,7 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 				effects.gain.value = sfxVolume;
 				effects.connect(flight);
 				clips.forEach(prepare);
+				viperClips.forEach(prepare);
 				syncHangar();
 				// Only flight music is gated. Menu music, SFX and cinematic
 				// cues keep their own routing and the player's volume levels.
@@ -516,7 +563,14 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 			};
 		}
 		for (const event of ['touchstart','touchend','mousedown','click','keydown']) document.addEventListener(event,unlock,true);
-		document.addEventListener('visibilitychange',()=>{if(document.hidden) holdMusic(); else play();syncHangar();});
+		document.addEventListener('visibilitychange',()=>{
+			if (document.hidden) {
+				window.pulseSound.stop();
+				holdMusic();
+			} else play();
+			syncHangar();
+		});
+		window.addEventListener('pagehide',()=>window.pulseSound.stop());
 		return {
 			supernovaMix, openGerminal, dilationRate,
 			// Leave the music slider and jingle live while the looping song fades.
@@ -615,6 +669,7 @@ if(window.beltHealth)window.beltHealth.arena=/BioHazard/i.test(name)?"G5 Bio-Neb
 			mute(value) {
 				muted = value;
 				if (master) master.gain.value = muted ? 0 : 1;
+				if (muted) window.pulseSound.stop();
 				syncHangar();
 			},
 			loadPulse(data) { pulseBytes=bytes(data); decode(); },
@@ -736,7 +791,7 @@ if(window.beltHealth)window.beltHealth.arena=/BioHazard/i.test(name)?"G5 Bio-Neb
 				const clip=clips.get(id);
 				if (clip) stopClip(clip);
 			},
-			stopEffects() { clips.forEach(stopClip); }
+			stopEffects() { clips.forEach(stopClip); window.pulseSound.stop(); }
 		};
 	})();
 }
@@ -1117,7 +1172,7 @@ async function mountPack(progress){
  const name='index.pck';
  const pack=new Uint8Array(GODOT_CONFIG.fileSizes[name]);
  let offset=0;
- for(const file of ["pack-000.bin","pack-001.bin","pack-002.bin","pack-003.bin","pack-004.bin","pack-005.bin","pack-006.bin","pack-007.bin","pack-008.bin","pack-009.bin","pack-010.bin","pack-011.bin","pack-012.bin","pack-013.bin","pack-014.bin","pack-015.bin","pack-016.bin","pack-017.bin","pack-018.bin","pack-019.bin","pack-020.bin","pack-021.bin","pack-022.bin","pack-023.bin"]){
+ for(const file of ["pack-000.bin","pack-001.bin","pack-002.bin","pack-003.bin","pack-004.bin","pack-005.bin","pack-006.bin","pack-007.bin","pack-008.bin","pack-009.bin","pack-010.bin","pack-011.bin","pack-012.bin","pack-013.bin","pack-014.bin","pack-015.bin","pack-016.bin","pack-017.bin","pack-018.bin","pack-019.bin","pack-020.bin","pack-021.bin","pack-022.bin","pack-023.bin","pack-024.bin"]){
   const response=await fetch(file);
   if(!response.ok)throw Error('Could not load '+file+'. Reconnect and reopen Void Runners.');
   const chunk=new Uint8Array(await response.arrayBuffer());
@@ -1144,7 +1199,7 @@ async function startBeta(options){
  await new Promise(resolve=>requestAnimationFrame(resolve));
  return engine.start({args:['--main-pack','index.pck',...GODOT_CONFIG.args]});
 }
-const beta=window.voidBeta={build:"51",pending:false,previews:true,
+const beta=window.voidBeta={build:"52",pending:false,previews:true,
  openPreview(choice){
   // A fresh page keeps preview pilots and the campaign separate.
   if(choice==='home')location.replace('./');
