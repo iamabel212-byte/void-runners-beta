@@ -116,14 +116,14 @@ dialog::backdrop{background:#010110da}button{font:inherit;font-weight:bold;backg
 		</noscript>
 
 		<div id="status">
-			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 53</div><div id="install">Checking flight systems</div>
+			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 54</div><div id="install">Checking flight systems</div>
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
 		</div>
 
 		<dialog><strong id="next"></strong><p id="changes"></p><button id="apply">Update now</button><button id="later">Later</button></dialog><script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":404762208,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":404803108,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 
 // Stream the long tracks on both HTTPS and LAN. Decoding an entire sector
 // song into Godot's web sample buffers at startup can exhaust a phone's RAM.
@@ -929,6 +929,7 @@ window.flightHeat = (() => {
 })();
 window.flightStorage = {
  read(key) { try { return localStorage.getItem(key) || ""; } catch { return null; } },
+ remove(key) { try { localStorage.removeItem(key); return localStorage.getItem(key) === null; } catch { return false; } },
  write(key, value) { try { localStorage.setItem(key, value); return true; } catch { return false; } }
 };
 // Included inline before the installed game starts. No requests, save keys, raw
@@ -1359,7 +1360,7 @@ async function startBeta(options){
  await new Promise(resolve=>requestAnimationFrame(resolve));
  return engine.start({args:['--main-pack','index.pck',...GODOT_CONFIG.args]});
 }
-const beta=window.voidBeta={build:"53",pending:false,previews:true,
+const beta=window.voidBeta={build:"54",pending:false,previews:true,
  openPreview(choice){
   // A fresh page keeps preview pilots and the campaign separate.
   if(choice==='home')location.replace('./');
@@ -1460,7 +1461,8 @@ async function prepareBeta(){
  setInterval(check,900000);
  document.querySelector('#later').onclick=()=>document.querySelector('dialog').close();
  document.querySelector('#apply').onclick=()=>{
-  const keys=['void-active-profile','void-flight-0','void-flight-1','void-drift-0','void-drift-1','void-audio-levels'];
+  const keys=['void-active-profile','void-flight-0','void-flight-1','void-drift-0','void-drift-1',
+   'void-third-0','void-third-1','void-legacy-retired','void-device-muted','void-audio-levels'];
   try{
    localStorage.setItem('void-beta-backup',JSON.stringify(Object.fromEntries(keys.map(k=>[k,localStorage.getItem(k)]))));
   }catch{
