@@ -116,14 +116,14 @@ dialog::backdrop{background:#010110da}button{font:inherit;font-weight:bold;backg
 		</noscript>
 
 		<div id="status">
-			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 52</div><div id="install">Checking flight systems</div>
+			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 53</div><div id="install">Checking flight systems</div>
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
 		</div>
 
 		<dialog><strong id="next"></strong><p id="changes"></p><button id="apply">Update now</button><button id="later">Later</button></dialog><script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":404752412,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":404762208,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 
 // Stream the long tracks on both HTTPS and LAN. Decoding an entire sector
 // song into Godot's web sample buffers at startup can exhaust a phone's RAM.
@@ -682,6 +682,14 @@ if(window.beltHealth)window.beltHealth.arena=/BioHazard/i.test(name)?"G5 Bio-Neb
 				shot.start();
 			},
 			loaded() { return clips.size>0; },
+			hasEffect(id) { return clips.has(id); },
+			forgetEffect(id) {
+				const clip=clips.get(id);
+				if (!clip || clip.film || clip.jingle || clip.menu) return;
+				stopClip(clip);
+				if (clip.gain) clip.gain.disconnect();
+				clips.delete(id);
+			},
 			loadMenu(encoded) {
 				const clip={raw:bytes(encoded),level:1,menu:true};
 				clips.set('upgrade_menu',clip);
@@ -923,6 +931,158 @@ window.flightStorage = {
  read(key) { try { return localStorage.getItem(key) || ""; } catch { return null; } },
  write(key, value) { try { localStorage.setItem(key, value); return true; } catch { return false; } }
 };
+// Included inline before the installed game starts. No requests, save keys, raw
+// exception strings or device identifiers. Reports are explicitly copied by hand.
+function installFlightLog(build) {
+ 'use strict';
+ const key='vr.flightlog.1', off=key+'.off';
+ let available=true, enabled=true;
+ function get(k){try{return localStorage.getItem(k)}catch{available=false;return null}}
+ function put(k,v){try{localStorage.setItem(k,v);return true}catch{available=false;return false}}
+ function remove(k){try{localStorage.removeItem(k)}catch{available=false}}
+ function read(k){
+  const raw=get(k);
+  if(!raw||raw.length>12288)return null;
+  try{
+   const r=JSON.parse(raw);
+   if(r?.version===1&&Array.isArray(r.frames)&&Array.isArray(r.events)&&r.frames.length<=14&&r.events.length<=20&&r.frames.every(x=>x&&typeof x==='object')&&r.events.every(x=>Array.isArray(x)))return r;
+  }catch{}
+  return null;
+ }
+ enabled=get(off)!=='1';
+ const archive=key+'.interrupted', recent=key+'.recent';
+ const prior=read(key);
+ const old=read(archive);
+ let pinned=old, previous=read(recent), memory=0, current=null;
+ let hidden=document.hidden, closed=false;
+ function save(name,r){
+  if(!enabled||!available||!r)return;
+  const t=JSON.stringify(r);
+  if(t.length<=12288)put(name,t);
+ }
+ // A loader-only retry cannot displace a useful combat trace.
+ if(enabled&&prior?.frames.length&&!prior.clean&&!prior.hidden&&(prior.playing||prior.fault)){
+  pinned=prior;save(archive,pinned);
+ }
+ if(enabled&&prior?.frames.some(x=>x.playing)){
+  previous=prior;save(recent,previous);
+ }
+ const fresh=()=>({version:1,build,started:Date.now(),time:Date.now(),playing:false,hidden:false,clean:false,frames:[],events:[],fault:''});
+ function bounded(list,v,limit){if(list.length>=limit)list.shift();list.push(v)}
+ function persist(){
+  if(!current||!enabled)return;
+  current.time=Date.now();current.hidden=hidden;current.clean=closed;
+  save(key,current);
+ }
+ function note(name){
+  if(!enabled||!current)return;
+  bounded(current.events,[Date.now(),String(name).slice(0,42)],20);
+ }
+ function fault(label){
+  if(!enabled||closed)return;
+  if(!current)current=fresh();
+  if(current.fault===label)return;
+  current.fault=label;note(label);persist();
+  if(current.frames.some(x=>x.playing)){pinned=current;save(archive,pinned)}
+ }
+ function sample(json){
+  if(!enabled||closed)return;
+  let s;
+  try{s=JSON.parse(json)}catch{return}
+  if(!s||typeof s.phase!=='string'||typeof s.playing!=='boolean')return;
+  if(!current)current=fresh();
+  const last=current.frames.at(-1);
+  if(s.galaxy!==last?.galaxy||s.phase!==last?.phase)note('G'+s.galaxy+' / '+s.phase);
+  current.playing=s.playing;
+  bounded(current.frames,{...s,at:Date.now(),heap:memory},14);
+  persist();
+ }
+ function hide(){if(!closed){closed=true;persist()}}
+ function toggle(){
+  if(enabled){
+   if(!put(off,'1'))return;
+   enabled=false;
+  }else{
+   remove(off);enabled=get(off)!=='1';current=null;
+  }
+ }
+ function clear(){
+  for(const k of [key,archive,recent])remove(k);
+  current=pinned=previous=null;
+ }
+ const time=t=>new Date(t).toLocaleTimeString([], {hour12:false});
+ const date=t=>new Date(t).toLocaleString();
+ const lastPlay=r=>r.frames.slice().reverse().find(f=>f.playing)||r.frames.at(-1);
+ const heading=r=>r.fault||(!r.clean&&!r.hidden&&r.playing&&r!==current?'Unexpected end':r.hidden?'Backgrounded':r.clean?'Closed':r.frames.at(-1)?.phase||'Starting');
+ function format(r){
+  if(!r)return 'No flight recorded yet.';
+  const f=lastPlay(r);
+  return ['Void Runners Beta '+r.build+'   /   '+heading(r),date(r.time),
+   f?'G'+f.galaxy+' / '+f.phase+' / '+f.elapsed+'s   ·   Wave clock '+f.wave+'s':'No gameplay sample',
+   ...r.events.map(([t,v])=>time(t)+'  '+v),'',
+   'Time  G  Scene  FPS  >50ms  Worst_ms  Foes  Shots  Drops  Sparks  Blasts  Rings  Pending  Pulse_hits  Nodes  WASM_MiB  Kills  Hull  Boss_HP',
+   ...r.frames.map(s=>[time(s.at),s.galaxy,s.phase,s.fps||'-',s.slow,s.worst,s.foes,s.shots,s.drops,s.sparks,s.blasts,s.rings,s.events,s.pulse,s.nodes,s.heap||'-',s.kills,s.hull,s.bossHP<0?'-':s.bossHP].join('  ')),
+   'WASM is reserved capacity. FPS and slow frames cover each sampling interval.',
+   'An unexpected end can also be a forced close. This log cannot identify an iOS termination reason.'
+   ].join('\n');
+ }
+ function open(standalone=false){
+  if(document.getElementById('vr-log'))return;
+  const dlg=document.createElement('dialog');
+  dlg.id='vr-log';
+  dlg.innerHTML='<header><strong>FLIGHT LOG</strong><button id="vr-back">Close</button></header><p id="vr-state"></p><select aria-label="Flight to review"></select><section></section><pre tabindex="0"></pre><footer><button id="vr-copy">Copy report</button><button id="vr-toggle"></button><button id="vr-clear">Clear</button></footer><small aria-live="polite"></small>';
+  const style=document.createElement('style');
+  style.textContent='#vr-log{position:fixed;box-sizing:border-box;margin:auto;width:min(94vw,560px);max-width:none;max-height:91dvh;padding:18px;text-align:left;color:#d9eaff;background:#071427;touch-action:pan-y;overflow:auto;overscroll-behavior:contain;font:14px/1.4 system-ui}#vr-log *{box-sizing:border-box;touch-action:pan-y}#vr-log header,#vr-log footer{display:flex;align-items:center;justify-content:space-between;gap:6px}#vr-log button,#vr-log select{background:#112d44;border:1px solid #41647c;font-size:14px;color:#b4f8ff;padding:11px 10px;border-radius:8px}#vr-log select{width:100%}#vr-log button{touch-action:manipulation}#vr-log #vr-copy{background:#65edfc;color:#031228}#vr-log section{color:#85f4d6;font-weight:600;margin:12px 0;white-space:pre-line}#vr-log pre{user-select:text;-webkit-user-select:text;touch-action:pan-x pan-y;overflow:auto;overscroll-behavior:contain;white-space:pre;height:29dvh;padding:10px;background:#020a16;border:1px solid #234661;font:12px/1.5 monospace}#vr-log small{display:block;margin-top:12px;color:#ffd191;font-size:13px}#vr-log p{color:#b6c9df}';
+  dlg.appendChild(style);document.body.appendChild(dlg);
+  const el=id=>dlg.querySelector(id),sel=el('select'),msg=el('small'),out=el('pre');
+  const show=()=>{
+   const rows=[];
+   function add(r,label){
+    if(!r||rows.some(row=>row.started===r.started))return;
+    const opt=new Option(label+' · '+date(r.time),String(rows.length));
+    rows.push(r);sel.add(opt);
+   }
+   sel.replaceChildren();
+   add(pinned,'Interrupted');
+   if(current?.frames.some(x=>x.playing)||current?.fault)add(current,'Current');
+   add(previous,'Previous');
+   add(current,'Current');
+   if(!rows.length)sel.add(new Option('No reports','0'));
+   el('#vr-state').textContent=!available?'Device storage unavailable. Only this session may be visible.':enabled?'Recording on this device only. An unexpected end can also mean the app was closed.':'Recording paused. Saved reports remain on this device.';
+   el('#vr-toggle').textContent=enabled?'Pause':'Enable';
+   sel.onchange=()=>{
+    const r=rows[Number(sel.value)],f=r&&lastPlay(r);
+    const rate=r?.frames.slice().reverse().find(s=>s.fps);
+    el('section').textContent=f?'Beta '+r.build+' / G'+f.galaxy+' / '+f.phase+' / '+f.elapsed+'s\n'+f.foes+' foes   ·   '+f.shots+' shots   ·   '+f.drops+' drops\n'+(rate?rate.fps+' FPS   ·   '+rate.worst+' ms worst in last interval':'No timed interval'):(r?.fault||'');
+    out.textContent=format(r);out.scrollTop=out.scrollLeft=0;
+    msg.textContent=r?'Scroll for samples. Copy only if you want to share.':'';
+    el('#vr-copy').disabled=!r;
+   };
+   sel.onchange();
+  };
+  el('#vr-back').onclick=()=>dlg.close();
+  dlg.onclose=()=>{dlg.remove();if(standalone)location.replace('./');else document.getElementById('canvas')?.focus()};
+  el('#vr-toggle').onclick=()=>{toggle();show()};
+  el('#vr-clear').onclick=()=>{
+   if(!confirm('Erase local flight reports? Your saved games will stay intact.'))return;
+   clear();show();
+  };
+  el('#vr-copy').onclick=async()=>{
+   try{await navigator.clipboard.writeText(out.textContent);msg.textContent='Report copied.'}
+   catch{const range=document.createRange();range.selectNodeContents(out);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);msg.textContent='Report selected. Use Copy or take a screenshot.'}
+  };
+  show();dlg.showModal();
+ }
+ const canvas=document.getElementById('canvas');
+ canvas.addEventListener('webglcontextlost',()=>fault('Graphics context lost'));
+ window.addEventListener('error',()=>fault('Browser script error'));
+ window.addEventListener('unhandledrejection',()=>fault('Unhandled promise'));
+ document.addEventListener('visibilitychange',()=>{hidden=document.hidden;note(hidden?'Background':'Foreground');persist()});
+ window.addEventListener('pagehide',hide);
+ window.addEventListener('pageshow',e=>{if(e.persisted){closed=false;hidden=document.hidden;persist()}});
+ return {sample,note,open,hide,fault,boundary(name){note(name);persist()},heap(n){memory=Math.round(n/1048576)}};
+}
+
 function installBioReport(){
 // Isolated Bio-Nebula flight only. No network or campaign profile access.
 (function(){
@@ -1199,7 +1359,7 @@ async function startBeta(options){
  await new Promise(resolve=>requestAnimationFrame(resolve));
  return engine.start({args:['--main-pack','index.pck',...GODOT_CONFIG.args]});
 }
-const beta=window.voidBeta={build:"52",pending:false,previews:true,
+const beta=window.voidBeta={build:"53",pending:false,previews:true,
  openPreview(choice){
   // A fresh page keeps preview pilots and the campaign separate.
   if(choice==='home')location.replace('./');
@@ -1213,13 +1373,34 @@ const beta=window.voidBeta={build:"52",pending:false,previews:true,
 if(location.search==='?biocombat'){
  GODOT_CONFIG.onPrintError=(...args)=>{window.beltHealth?.error(...args);console.error(...args)};
  GODOT_CONFIG.onExit=code=>window.beltHealth?.exit(code);
+}else{
+ // Keep the report readable even if the main pack won't start.
+ try{
+  const log=window.vrFlightLog=installFlightLog(beta.build);
+  GODOT_CONFIG.onPrintError=(...args)=>{
+   const msg=String(args[0]||'');
+   if(/SCRIPT ERROR|Parse Error|out of memory|memory access out of bounds|aborted/i.test(msg))
+    log.fault(/memory/i.test(msg)?'Engine memory error':'Engine script error');
+   console.error(...args);
+  };
+  GODOT_CONFIG.onExit=code=>code?log.fault('Engine exit '+Number(code)):log.hide();
+  const launchLog=document.createElement('button');
+  launchLog.textContent='Flight log';
+  launchLog.id='vr-log-start';
+  launchLog.onclick=()=>log.open();
+  document.getElementById('status').appendChild(launchLog);
+ }catch{console.warn('Flight log unavailable. Continuing without diagnostics.')}
 }
 async function prepareBeta(){
+ if(location.search==='?flightlog'&&window.vrFlightLog){
+  window.vrFlightLog.open(true);
+  return new Promise(()=>{});
+ }
  if(!sw) throw Error('Open the secure beta link in Safari to install Void Runners.');
  const msg=document.querySelector('#install');
  const progress=document.querySelector('#status-progress');
  let applying=false;
- sw.addEventListener('controllerchange',()=>{if(applying) location.reload()});
+ sw.addEventListener('controllerchange',()=>{if(applying){window.vrFlightLog?.hide();location.reload()}});
  const reg=await sw.register('./sw.js',{updateViaCache:'none'});
  function watch(worker){
   if(!worker)return;
@@ -1286,7 +1467,7 @@ async function prepareBeta(){
    document.querySelector('#changes').textContent='Save backup failed. Free some device storage and retry.';
    return;
   }
-  if(!reg.waiting){location.reload();return}
+  if(!reg.waiting){window.vrFlightLog?.hide();location.reload();return}
   applying=true;
   reg.waiting.postMessage('apply');
  };
@@ -1329,7 +1510,7 @@ const engine = new Engine(GODOT_CONFIG);
 	}
 
 	function displayFailureNotice(err) {
-window.beltHealth?.error("fatal",err);
+window.beltHealth?.error("fatal",err);window.vrFlightLog?.fault("Startup error");
 		console.error(err);
 		if (err instanceof Error) {
 			setStatusNotice(err.message);
