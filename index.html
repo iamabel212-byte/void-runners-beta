@@ -116,14 +116,14 @@ dialog::backdrop{background:#010110da}button{font:inherit;font-weight:bold;backg
 		</noscript>
 
 		<div id="status">
-			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 47</div><div id="install">Checking flight systems</div>
+			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 48</div><div id="install">Checking flight systems</div>
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
 		</div>
 
 		<dialog><strong id="next"></strong><p id="changes"></p><button id="apply">Update now</button><button id="later">Later</button></dialog><script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":391235596,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":397234448,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 
 // Stream the long tracks on both HTTPS and LAN. Decoding an entire sector
 // song into Godot's web sample buffers at startup can exhaust a phone's RAM.
@@ -250,6 +250,26 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 			else if (music.paused) music.play().catch(()=>{});
 		}
 		const clips = new Map();
+		// The bay uses the same SFX graph as the game. A visit can begin
+		// before the first trusted gesture on the preview route.
+		let hangarBed=null;
+		function syncHangar() {
+			const clip=hangarBed;
+			if (!clip) return;
+			if (document.hidden || muted) return stopClip(clip);
+			if (!ctx || !clip.buffer || clip.source) return;
+			const source=ctx.createBufferSource();
+			source.buffer=clip.buffer;
+			source.loop=true;
+			const fade=ctx.createGain();
+			clip.release=fade.gain;
+			fade.gain.setValueAtTime(0,ctx.currentTime);
+			fade.gain.linearRampToValueAtTime(1,ctx.currentTime+.04);
+			source.connect(fade).connect(clip.gain);
+			source.onended=()=>{source.disconnect();fade.disconnect();};
+			clip.source=source;
+			source.start();
+		}
 		// Keep the sector element paused in place during an ordinary upgrade visit.
 		// Schedule the loop at the exact end of the decoded victory recording.
 		function scheduleMenu(when) {
@@ -375,6 +395,7 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 				effects.gain.value = sfxVolume;
 				effects.connect(flight);
 				clips.forEach(prepare);
+				syncHangar();
 				// Only flight music is gated. Menu music, SFX and cinematic
 				// cues keep their own routing and the player's volume levels.
 				scoreGate=ctx.createGain();
@@ -495,7 +516,7 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 			};
 		}
 		for (const event of ['touchstart','touchend','mousedown','click','keydown']) document.addEventListener(event,unlock,true);
-		document.addEventListener('visibilitychange',()=>{if(document.hidden) holdMusic(); else play();});
+		document.addEventListener('visibilitychange',()=>{if(document.hidden) holdMusic(); else play();syncHangar();});
 		return {
 			supernovaMix, openGerminal, dilationRate,
 			// Leave the music slider and jingle live while the looping song fades.
@@ -594,6 +615,7 @@ if(window.beltHealth)window.beltHealth.arena=/BioHazard/i.test(name)?"G5 Bio-Neb
 			mute(value) {
 				muted = value;
 				if (master) master.gain.value = muted ? 0 : 1;
+				syncHangar();
 			},
 			loadPulse(data) { pulseBytes=bytes(data); decode(); },
 			pulse() {
@@ -642,9 +664,22 @@ if(window.beltHealth)window.beltHealth.arena=/BioHazard/i.test(name)?"G5 Bio-Neb
 				if (!ctx || ctx.state!=='running' || !clip?.film || !clip.source) return -1;
 				return ctx.currentTime-clip.filmAt;
 			},
+			hangarLoop(id,enabled) {
+				const clip=clips.get(id);
+				if (!clip?.film) return;
+				if (enabled) {
+					if (hangarBed!==clip) stopClip(hangarBed);
+					hangarBed=clip;
+					syncHangar();
+				} else if (hangarBed===clip) {
+					hangarBed=null;
+					stopClip(clip);
+				}
+			},
 			forgetFilm(id) {
 				const clip=clips.get(id);
 				if (!clip?.film) return;
+				if (hangarBed===clip) hangarBed=null;
 				stopClip(clip);
 				clips.delete(id);
 			},
@@ -1067,7 +1102,7 @@ async function startBeta(options){
  await new Promise(resolve=>requestAnimationFrame(resolve));
  return engine.start({args:['--main-pack','index.pck',...GODOT_CONFIG.args]});
 }
-const beta=window.voidBeta={build:"47",pending:false,previews:true,
+const beta=window.voidBeta={build:"48",pending:false,previews:true,
  openPreview(choice){
   // A fresh page keeps preview pilots and the campaign separate.
   if(choice==='home')location.replace('./');
