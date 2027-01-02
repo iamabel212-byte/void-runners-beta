@@ -116,14 +116,14 @@ dialog::backdrop{background:#010110da}button{font:inherit;font-weight:bold;backg
 		</noscript>
 
 		<div id="status">
-			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 57</div><div id="install">Checking flight systems</div>
+			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 58</div><div id="install">Checking flight systems</div>
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
 		</div>
 
 		<dialog><strong id="next"></strong><p id="changes"></p><button id="apply">Update now</button><button id="later">Later</button></dialog><script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":404842400,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":305985564,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 
 // Stream the long tracks on both HTTPS and LAN. Decoding an entire sector
 // song into Godot's web sample buffers at startup can exhaust a phone's RAM.
@@ -159,6 +159,57 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 			['res://frozen/sovereign/Rage.mp3',{frames:6835200,rate:48000,auto:true}]
 		]);
 		let solo=null, queuedSolo=null;
+		// The offline installer fills this table. LAN exports keep Godot's
+		// normal inline transport. Hold at most one active and one staged track.
+		const musicBank = {"res://audio/VoidMenu1.mp3":["pack-019.bin",8478798],"res://audio/S0.mp3":["pack-020.bin",8452422],"res://audio/boss.mp3":["pack-021.bin",3605574],"res://audio/drift.mp3":["pack-022.bin",7343334],"res://audio/carrier.mp3":["pack-023.bin",6287046],"res://audio/Worm.mp3":["pack-024.bin",5472150],"res://audio/WormBoss.mp3":["pack-025.bin",9390630],"res://audio/G3.mp3":["pack-026.bin",6364566],"res://audio/G3Boss.mp3":["pack-027.bin",3854862],"res://audio/SpaceStationRun.mp3":["pack-028.bin",3069664],"res://audio/Meteor1.mp3":["pack-029.bin",4336446],"res://audio/Starbreaker.mp3":["pack-030.bin",1941696],"res://meteor/finale/Headliner.mp3":["pack-031.bin",1998188],"res://meteor/finale/Shredder.mp3":["pack-032.bin",1921580],"res://audio/BioHazard.mp3":["pack-033.bin",4392290],"res://frozen/G6.mp3":["pack-034.bin",5428614],"res://frozen/sovereign/Crown.mp3":["pack-035.bin",2303819],"res://frozen/sovereign/Rage.mp3":["pack-036.bin",4483795],"res://husk/sound/Undertow.mp3":["pack-037.bin",481504],"res://husk/crushed_worlds.mp3":["pack-038.bin",5527392],"res://husk/abyss_theme.mp3":["pack-039.bin",3711164]};
+		let activeTrack=null, stagedTrack=null;
+		function cancelTrack(item) {
+			if (!item) return;
+			if (queuedSolo===item.take) queuedSolo=null;
+			item.controller?.abort();
+		}
+		function releaseStream() {
+			const url=music.getAttribute('src');
+			if (!url) return;
+			music.removeAttribute('src');
+			music.load();
+			URL.revokeObjectURL(url);
+		}
+		function attachTrack(item) {
+			if (activeTrack!==item || !item.file) return;
+			music.preload=solo && (solo.auto || item.name!==soundcheck) ? 'none' : 'auto';
+			music.src=URL.createObjectURL(item.file);
+			if (solo && item.name!==soundcheck) decodeSolo(solo);
+			play();
+		}
+		async function fetchTrack(item) {
+			const [file,length]=musicBank[item.name];
+			for(let attempt=0;attempt<2;attempt++){
+				try {
+					const res=await fetch(file,{signal:item.controller.signal});
+					if(!res.ok) throw Error('Track unavailable');
+					const data=await res.blob();
+					if (item!==activeTrack && item!==stagedTrack) return;
+					if (data.size!==length) throw Error('Truncated track');
+					item.file=data.slice(0,length,'audio/mpeg');
+					if (item.take) item.take.file=item.file;
+					if (item===activeTrack) attachTrack(item);
+					else if (item.take && queuedSolo===item.take) decodeSolo(item.take);
+					return;
+				} catch(err) {
+					if (item.controller.signal.aborted || (item!==activeTrack && item!==stagedTrack)) return;
+				}
+			}
+			item.failed=true;
+			if (item.take) item.take.failed=true;
+			window.vrFlightLog?.note('Music unavailable');
+		}
+		function requestTrack(name) {
+			const item={name,controller:new AbortController(),file:null,
+				take:loops.has(name)?performanceTake(name,null):null};
+			fetchTrack(item);
+			return item;
+		}
 		function performanceTake(name,file) {
 			const {frames,rate,auto}=loops.get(name);
 			return {name,file,rate,auto,duration:frames ? frames/rate : Infinity,offset:0,since:null};
@@ -191,7 +242,7 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 			}
 		}
 		function decodeSolo(take) {
-			if (!ctx || take.loading || take.buffer || take.failed) return;
+			if (!ctx || !take.file || take.loading || take.buffer || take.failed) return;
 			take.loading=true;
 			take.file.arrayBuffer().then(data=>{
 				if (solo===take || queuedSolo===take) return ctx.decodeAudioData(data);
@@ -244,7 +295,7 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 			return data;
 		}
 		function play() {
-			if (!ctx || scoreHeld || menuAt!==null || !current || document.hidden) return;
+			if (!ctx || scoreHeld || menuAt!==null || !current || document.hidden || (activeTrack && !activeTrack.file)) return;
 			scoreGate.gain.value=1;
 			if (solo) startSolo(solo);
 			else if (music.paused) music.play().catch(()=>{});
@@ -333,6 +384,8 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 			if (!ctx || !clip.raw) return;
 			if (clip.jingle || clip.menu) {
 				ctx.decodeAudioData(clip.raw.buffer,buffer=>{
+					// A quick exit may finish before the asynchronous MP3 decode.
+					if (clip.retired) return;
 					clip.buffer=buffer;
 					if (clip.menu && menuAt!==null) scheduleMenu(menuAt);
 					const pending=clip.pending;
@@ -584,12 +637,9 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 			},
 			stopSong() {
 				holdMusic();
-				if (current!==soundcheck && loops.has(current)) {
-					const old=music.src;
-					music.removeAttribute('src');
-					music.load();
-					if (old) URL.revokeObjectURL(old);
-				}
+				cancelTrack(activeTrack);
+				activeTrack=null;
+				releaseStream();
 				solo=null;
 				current=null;
 				launchOnInput=false;
@@ -597,16 +647,45 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 				scoreSeek=null;
 				this.fadeSong(1,0);
 			},
+			// Count only the buffers the mixer still owns. This is not process RAM.
+			memory() {
+				const seen=new Set();
+				let pcm=0;
+				const count=buffer=>{
+					if (!buffer || seen.has(buffer)) return;
+					seen.add(buffer);
+					pcm+=buffer.length*buffer.numberOfChannels*4;
+				};
+				count(pulseBuffer);
+				clips.forEach(clip=>count(clip.buffer));
+				viperClips.forEach(clip=>count(clip.buffer));
+				count(solo?.buffer);
+				count(queuedSolo?.buffer);
+				const songs=(activeTrack?.file?.size||0)+(stagedTrack?.file?.size||0);
+				return {pcm:Math.round(pcm/104857.6)/10, songs:Math.round(songs/104857.6)/10};
+			},
+			banked(name) { return Object.hasOwn(musicBank,name); },
+			stageTrack(name) {
+				if (!this.banked(name) || (stagedTrack?.name===name && !stagedTrack.failed)) return;
+				cancelTrack(stagedTrack);
+				stagedTrack=requestTrack(name);
+				queuedSolo=stagedTrack.take;
+			},
 			bufferMusic(encoded) { musicParts.push(bytes(encoded)); },
 			prepareSolo(name=soundcheck) {
 				// Warm up under the spoken intro so the first kick isn't lost.
 				queuedSolo=performanceTake(name,new Blob(musicParts,{type:'audio/mpeg'}));
 				decodeSolo(queuedSolo);
 			},
-			clearMusicBuffer() { musicParts.length=0; queuedSolo=null; },
-			hasTrack(name) { return current===name && !!music.src; },
+			clearMusicBuffer() {
+				cancelTrack(stagedTrack);
+				stagedTrack=null;
+				musicParts.length=0;
+				queuedSolo=null;
+			},
+			hasTrack(name) { return current===name && (!!music.src || !!(activeTrack && !activeTrack.failed)); },
 			concertPending() {
-				return !!(ctx && solo && solo.loading && !solo.buffer && !solo.failed);
+				return !!(ctx && solo && (solo.loading || !solo.file) && !solo.buffer && !solo.failed);
 			},
 			track(name,encoded) {
 if(window.beltHealth)window.beltHealth.arena=/BioHazard/i.test(name)?"G5 Bio-Nebula":/Meteor1/i.test(name)?"G4 Meteor Storm Belt":"unknown";
@@ -616,17 +695,29 @@ if(window.beltHealth)window.beltHealth.arena=/BioHazard/i.test(name)?"G5 Bio-Neb
 				const finale=isSolo && !loop.auto && name!==soundcheck;
 				scoreHeld=finale;
 				scoreSeek=null;
-				if (current === name) {
+				if (current === name && !activeTrack?.failed) {
 					if (finale) holdMusic();
 					else play();
 					return;
 				}
 				holdMusic();
 				current = name;
-				const old = music.src;
+				cancelTrack(activeTrack);
+				activeTrack=null;
+				releaseStream();
 				// Wait for the director's initial play/seek. Starting here too
 				// would play the kick twice or leak it under a restored pause.
 				scoreHeld=isSolo && !loop.auto;
+				if (this.banked(name)) {
+					if (stagedTrack?.name===name && !stagedTrack.failed) {
+						activeTrack=stagedTrack;
+						stagedTrack=null;
+						queuedSolo=null;
+					} else activeTrack=requestTrack(name);
+					solo=activeTrack.take?.failed ? null : activeTrack.take;
+					attachTrack(activeTrack);
+					return;
+				}
 				const ready=isSolo && !encoded && queuedSolo?.name===name && queuedSolo;
 				solo=null;
 				if (finale) queuedSolo=null;
@@ -634,7 +725,6 @@ if(window.beltHealth)window.beltHealth.arena=/BioHazard/i.test(name)?"G5 Bio-Neb
 				solo=isSolo && !ready?.failed ? (ready || performanceTake(name,file)) : null;
 				music.preload=solo && (finale || solo.auto) ? 'none' : 'auto';
 				music.src = URL.createObjectURL(file);
-				if(old) URL.revokeObjectURL(old);
 				// Start decoding under the phase cut without starting the clock.
 				if (finale && solo) decodeSolo(solo);
 				play();
@@ -695,7 +785,7 @@ if(window.beltHealth)window.beltHealth.arena=/BioHazard/i.test(name)?"G5 Bio-Neb
 				clips.set('upgrade_menu',clip);
 				prepare(clip);
 			},
-			menu(active,resume) {
+			menu(active,resume,release=false) {
 				if (active) {
 					if (!clips.has('upgrade_menu')) return;
 					holdMusic();
@@ -703,6 +793,18 @@ if(window.beltHealth)window.beltHealth.arena=/BioHazard/i.test(name)?"G5 Bio-Neb
 				} else {
 					menuAt=null;
 					stopClip(clips.get('upgrade_menu'));
+					if (release) {
+						for (const id of ['upgrade_menu','victory_jingle']) {
+							const clip=clips.get(id);
+							if (!clip) continue;
+							clip.retired=true;
+							stopClip(clip);
+							if (clip.gain) clip.gain.disconnect();
+							clip.buffer=null;
+							clip.raw=null;
+							clips.delete(id);
+						}
+					}
 					if (resume) play();
 				}
 			},
@@ -1047,6 +1149,11 @@ function installFlightLog(build) {
   if(s.galaxy!==last?.galaxy||s.phase!==last?.phase)note('G'+s.galaxy+' / '+s.phase);
   if(last?.graphics&&s.graphics!==last.graphics&&s.graphics)note(s.graphics);
   current.playing=s.playing;
+  try {
+   const bytes=typeof GODOT_CONFIG==='object' && GODOT_CONFIG.fileSizes?.['index.pck'];
+   if(bytes)current.pack=Math.round(bytes/104857.6)/10;
+   Object.assign(s,window.flightAudio?.memory?.());
+  } catch {} // Never interrupt a capture for optional audio diagnostics.
   bounded(current.frames,{...s,at:Date.now(),heap:memory},14);
   persist();
  }
@@ -1073,10 +1180,11 @@ function installFlightLog(build) {
   return ['Void Runners Beta '+r.build+'   /   '+heading(r),date(r.time),
    f?'G'+f.galaxy+' / '+f.phase+' / '+f.elapsed+'s   ·   Wave clock '+f.wave+'s':'No gameplay sample',
    ...(f?.graphics?[f.graphics]:[]),
+   ...(r.pack?['Startup pack '+r.pack+' MiB. Audio columns show retained decoded samples and music files in MiB.']:[]),
    ...r.events.map(([t,v])=>time(t)+'  '+v),'',
-   'Time  G  Scene  FPS  >50ms  Worst_ms  Foes  Shots  Drops  Sparks  Blasts  Rings  Pending  Pulse_hits  Nodes  WASM_MiB  Kills  Hull  Boss_HP',
-   ...r.frames.map(s=>[time(s.at),s.galaxy,s.phase,s.fps||'-',s.slow,s.worst,s.foes,s.shots,s.drops,s.sparks,s.blasts,s.rings,s.events,s.pulse,s.nodes,s.heap||'-',s.kills,s.hull,s.bossHP<0?'-':s.bossHP].join('  ')),
-   'WASM is reserved capacity. FPS and slow frames cover each sampling interval.',
+   'Time  G  Scene  FPS  >50ms  Worst_ms  Foes  Shots  Drops  Sparks  Blasts  Rings  Pending  Pulse_hits  Nodes  WASM_MiB  Kills  Hull  Boss_HP  PCM_MiB  Music_MiB',
+   ...r.frames.map(s=>[time(s.at),s.galaxy,s.phase,s.fps||'-',s.slow,s.worst,s.foes,s.shots,s.drops,s.sparks,s.blasts,s.rings,s.events,s.pulse,s.nodes,s.heap||'-',s.kills,s.hull,s.bossHP<0?'-':s.bossHP,s.pcm??'-',s.songs??'-'].join('  ')),
+   'WASM is reserved capacity. These sizes do not measure total RAM. FPS and slow frames cover each sampling interval.',
    'An unexpected end can also be a forced close. This log cannot identify an iOS termination reason.'
    ].join('\n');
  }
@@ -1380,18 +1488,31 @@ function installBioReport(){
 
 }
 const sw=navigator.serviceWorker;
-// Load the WASM first and then fill one pack allocation in place. Going
-// through a synthetic 137 MB service worker response can double the peak.
+// Fill just the startup pack in place. Music remains in the offline cache.
 async function mountPack(progress){
  const name='index.pck';
  const pack=new Uint8Array(GODOT_CONFIG.fileSizes[name]);
  let offset=0;
- for(const file of ["pack-000.bin","pack-001.bin","pack-002.bin","pack-003.bin","pack-004.bin","pack-005.bin","pack-006.bin","pack-007.bin","pack-008.bin","pack-009.bin","pack-010.bin","pack-011.bin","pack-012.bin","pack-013.bin","pack-014.bin","pack-015.bin","pack-016.bin","pack-017.bin","pack-018.bin","pack-019.bin","pack-020.bin","pack-021.bin","pack-022.bin","pack-023.bin","pack-024.bin"]){
+ for(const file of ["pack-000.bin","pack-001.bin","pack-002.bin","pack-003.bin","pack-004.bin","pack-005.bin","pack-006.bin","pack-007.bin","pack-008.bin","pack-009.bin","pack-010.bin","pack-011.bin","pack-012.bin","pack-013.bin","pack-014.bin","pack-015.bin","pack-016.bin","pack-017.bin","pack-018.bin"]){
   const response=await fetch(file);
   if(!response.ok)throw Error('Could not load '+file+'. Reconnect and reopen Void Runners.');
-  const chunk=new Uint8Array(await response.arrayBuffer());
-  pack.set(chunk,offset);
-  offset+=chunk.length;
+  // Consume one response at a time without allocating a second 16 MiB
+  // array for each part. Older browsers still have the bounded fallback.
+  const reader=response.body?.getReader();
+  if(reader){
+   try{
+    for(;;){
+     const {done,value}=await reader.read();
+     if(done)break;
+     pack.set(value,offset);
+     offset+=value.byteLength;
+    }
+   }finally{reader.releaseLock()}
+  }else{
+   const chunk=new Uint8Array(await response.arrayBuffer());
+   pack.set(chunk,offset);
+   offset+=chunk.length;
+  }
   progress(offset,pack.length);
  }
  if(offset!==pack.length)throw Error('The installed game is incomplete. Reconnect and update Void Runners.');
@@ -1413,7 +1534,7 @@ async function startBeta(options){
  await new Promise(resolve=>requestAnimationFrame(resolve));
  return engine.start({args:['--main-pack','index.pck',...GODOT_CONFIG.args]});
 }
-const beta=window.voidBeta={build:"57",pending:false,previews:true,
+const beta=window.voidBeta={build:"58",pending:false,previews:true,
  openPreview(choice){
   // A fresh page keeps preview pilots and the campaign separate.
   if(choice==='home')location.replace('./');
