@@ -116,14 +116,14 @@ dialog::backdrop{background:#010110da}button{font:inherit;font-weight:bold;backg
 		</noscript>
 
 		<div id="status">
-			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 55</div><div id="install">Checking flight systems</div>
+			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 56</div><div id="install">Checking flight systems</div>
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
 		</div>
 
 		<dialog><strong id="next"></strong><p id="changes"></p><button id="apply">Update now</button><button id="later">Later</button></dialog><script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":404806904,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":404820972,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 
 // Stream the long tracks on both HTTPS and LAN. Decoding an entire sector
 // song into Godot's web sample buffers at startup can exhaust a phone's RAM.
@@ -932,6 +932,57 @@ window.flightStorage = {
  remove(key) { try { localStorage.removeItem(key); return localStorage.getItem(key) === null; } catch { return false; } },
  write(key, value) { try { localStorage.setItem(key, value); return true; } catch { return false; } }
 };
+// Give Godot the real backing dimensions. Keep the canvas's CSS box at
+// screen size so the existing touch conversion and letterbox still apply.
+// Policy 0 has Godot observe external canvas size changes on its next frame.
+GODOT_CONFIG.canvasResizePolicy = 0;
+window.vrPerformance = (() => {
+	const canvas = document.getElementById('canvas');
+	// Start at the saved resolution before the first WebGL allocation.
+	const saved = window.flightStorage.read('void-performance-v1');
+	let percent = saved === '0' ? 100 : saved === '3' ? 50 : 75;
+	function fit() {
+		if (!innerWidth || !innerHeight) return;
+		const ratio = (devicePixelRatio || 1) * percent / 100;
+		const w = Math.max(1, Math.round(innerWidth * ratio));
+		const h = Math.max(1, Math.round(innerHeight * ratio));
+		canvas.style.width = innerWidth + 'px';
+		canvas.style.height = innerHeight + 'px';
+		if (canvas.width !== w) canvas.width = w;
+		if (canvas.height !== h) canvas.height = h;
+	}
+	addEventListener('resize', fit);
+	fit();
+	// Only the packaged Godot main loop uses this gate. Loading, browser
+	// dialogs and other animation callbacks stay on their own clocks.
+	let target = 60, period = 1000 / target, due = 0;
+	document.addEventListener('visibilitychange', () => { due = 0; });
+	return {
+		paced: true, // Switched on by BetaTools alongside the game loop hook.
+		get width() { return canvas.width; },
+		get height() { return canvas.height; },
+		get target() { return target; },
+		resize(value) {
+			if (![50,75,100].includes(value)) return;
+			percent = value;
+			fit();
+		},
+		setTarget(hz) {
+			if (hz === target || ![6,30,60].includes(hz)) return;
+			target = hz;
+			period = 1000 / hz;
+			due = 0;
+		},
+		schedule(run) {
+			return requestAnimationFrame(function advance(t) {
+				if (t + 2.5 < due) { requestAnimationFrame(advance); return; }
+				// A late frame must never start a burst of catch-up draws.
+				due = due ? Math.max(due, t - 4) + period : t + period;
+				run();
+			});
+		}
+	};
+})();
 // Included inline before the installed game starts. No requests, save keys, raw
 // exception strings or device identifiers. Reports are explicitly copied by hand.
 function installFlightLog(build) {
@@ -994,6 +1045,7 @@ function installFlightLog(build) {
   if(!current)current=fresh();
   const last=current.frames.at(-1);
   if(s.galaxy!==last?.galaxy||s.phase!==last?.phase)note('G'+s.galaxy+' / '+s.phase);
+  if(last?.graphics&&s.graphics!==last.graphics&&s.graphics)note(s.graphics);
   current.playing=s.playing;
   bounded(current.frames,{...s,at:Date.now(),heap:memory},14);
   persist();
@@ -1020,6 +1072,7 @@ function installFlightLog(build) {
   const f=lastPlay(r);
   return ['Void Runners Beta '+r.build+'   /   '+heading(r),date(r.time),
    f?'G'+f.galaxy+' / '+f.phase+' / '+f.elapsed+'s   ·   Wave clock '+f.wave+'s':'No gameplay sample',
+   ...(f?.graphics?[f.graphics]:[]),
    ...r.events.map(([t,v])=>time(t)+'  '+v),'',
    'Time  G  Scene  FPS  >50ms  Worst_ms  Foes  Shots  Drops  Sparks  Blasts  Rings  Pending  Pulse_hits  Nodes  WASM_MiB  Kills  Hull  Boss_HP',
    ...r.frames.map(s=>[time(s.at),s.galaxy,s.phase,s.fps||'-',s.slow,s.worst,s.foes,s.shots,s.drops,s.sparks,s.blasts,s.rings,s.events,s.pulse,s.nodes,s.heap||'-',s.kills,s.hull,s.bossHP<0?'-':s.bossHP].join('  ')),
@@ -1360,7 +1413,7 @@ async function startBeta(options){
  await new Promise(resolve=>requestAnimationFrame(resolve));
  return engine.start({args:['--main-pack','index.pck',...GODOT_CONFIG.args]});
 }
-const beta=window.voidBeta={build:"55",pending:false,previews:true,
+const beta=window.voidBeta={build:"56",pending:false,previews:true,
  openPreview(choice){
   // A fresh page keeps preview pilots and the campaign separate.
   if(choice==='home')location.replace('./');
