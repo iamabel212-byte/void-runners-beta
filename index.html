@@ -116,19 +116,21 @@ dialog::backdrop{background:#010110da}button{font:inherit;font-weight:bold;backg
 		</noscript>
 
 		<div id="status">
-			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 59</div><div id="install">Checking flight systems</div>
+			<img src="icon-512.png" alt=""><strong>VOID RUNNERS</strong><div>BETA &nbsp; / &nbsp; BUILD 60</div><div id="install">Checking flight systems</div>
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
 		</div>
 
 		<dialog><strong id="next"></strong><p id="changes"></p><button id="apply">Update now</button><button id="later">Later</button></dialog><script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":308393720,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":321307644,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 
 // Stream the long tracks on both HTTPS and LAN. Decoding an entire sector
 // song into Godot's web sample buffers at startup can exhaust a phone's RAM.
 {
-	GODOT_CONFIG.args = ['--audio-driver','Dummy'];
+	// G8 streams its synchronized score, dialogue and cues on Godot players.
+	// Keep the existing on-demand browser mixer for the rest of the campaign.
+	GODOT_CONFIG.args = [];
 	window.flightAudio = (() => {
 		const music = new Audio();
 		music.loop = true;
@@ -161,7 +163,7 @@ const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"e
 		let solo=null, queuedSolo=null;
 		// The offline installer fills this table. LAN exports keep Godot's
 		// normal inline transport. Hold at most one active and one staged track.
-		const musicBank = {"res://audio/VoidMenu1.mp3":["pack-019.bin",8478798],"res://audio/S0.mp3":["pack-020.bin",8452422],"res://audio/boss.mp3":["pack-021.bin",3605574],"res://audio/drift.mp3":["pack-022.bin",7343334],"res://audio/carrier.mp3":["pack-023.bin",6287046],"res://audio/Worm.mp3":["pack-024.bin",5472150],"res://audio/WormBoss.mp3":["pack-025.bin",9390630],"res://audio/G3.mp3":["pack-026.bin",6364566],"res://audio/G3Boss.mp3":["pack-027.bin",3854862],"res://audio/SpaceStationRun.mp3":["pack-028.bin",3069664],"res://audio/Meteor1.mp3":["pack-029.bin",4336446],"res://audio/Starbreaker.mp3":["pack-030.bin",1941696],"res://meteor/finale/Headliner.mp3":["pack-031.bin",1998188],"res://meteor/finale/Shredder.mp3":["pack-032.bin",1921580],"res://audio/BioHazard.mp3":["pack-033.bin",4392290],"res://frozen/G6.mp3":["pack-034.bin",5428614],"res://frozen/sovereign/Crown.mp3":["pack-035.bin",2303819],"res://frozen/sovereign/Rage.mp3":["pack-036.bin",4483795],"res://husk/sound/Undertow.mp3":["pack-037.bin",481504],"res://husk/crushed_worlds.mp3":["pack-038.bin",5527392],"res://husk/abyss_theme.mp3":["pack-039.bin",3711164]};
+		const musicBank = {"res://audio/VoidMenu1.mp3":["pack-020.bin",8478798],"res://audio/S0.mp3":["pack-021.bin",8452422],"res://audio/boss.mp3":["pack-022.bin",3605574],"res://audio/drift.mp3":["pack-023.bin",7343334],"res://audio/carrier.mp3":["pack-024.bin",6287046],"res://audio/Worm.mp3":["pack-025.bin",5472150],"res://audio/WormBoss.mp3":["pack-026.bin",9390630],"res://audio/G3.mp3":["pack-027.bin",6364566],"res://audio/G3Boss.mp3":["pack-028.bin",3854862],"res://audio/SpaceStationRun.mp3":["pack-029.bin",3069664],"res://audio/Meteor1.mp3":["pack-030.bin",4336446],"res://audio/Starbreaker.mp3":["pack-031.bin",1941696],"res://meteor/finale/Headliner.mp3":["pack-032.bin",1998188],"res://meteor/finale/Shredder.mp3":["pack-033.bin",1921580],"res://audio/BioHazard.mp3":["pack-034.bin",4392290],"res://frozen/G6.mp3":["pack-035.bin",5428614],"res://frozen/sovereign/Crown.mp3":["pack-036.bin",2303819],"res://frozen/sovereign/Rage.mp3":["pack-037.bin",4483795],"res://husk/sound/Undertow.mp3":["pack-038.bin",481504],"res://husk/crushed_worlds.mp3":["pack-039.bin",5527392],"res://husk/abyss_theme.mp3":["pack-040.bin",3711164]};
 		let activeTrack=null, stagedTrack=null;
 		function cancelTrack(item) {
 			if (!item) return;
@@ -1493,7 +1495,7 @@ async function mountPack(progress){
  const name='index.pck';
  const pack=new Uint8Array(GODOT_CONFIG.fileSizes[name]);
  let offset=0;
- for(const file of ["pack-000.bin","pack-001.bin","pack-002.bin","pack-003.bin","pack-004.bin","pack-005.bin","pack-006.bin","pack-007.bin","pack-008.bin","pack-009.bin","pack-010.bin","pack-011.bin","pack-012.bin","pack-013.bin","pack-014.bin","pack-015.bin","pack-016.bin","pack-017.bin","pack-018.bin"]){
+ for(const file of ["pack-000.bin","pack-001.bin","pack-002.bin","pack-003.bin","pack-004.bin","pack-005.bin","pack-006.bin","pack-007.bin","pack-008.bin","pack-009.bin","pack-010.bin","pack-011.bin","pack-012.bin","pack-013.bin","pack-014.bin","pack-015.bin","pack-016.bin","pack-017.bin","pack-018.bin","pack-019.bin"]){
   const response=await fetch(file);
   if(!response.ok)throw Error('Could not load '+file+'. Reconnect and reopen Void Runners.');
   // Consume one response at a time without allocating a second 16 MiB
@@ -1534,7 +1536,7 @@ async function startBeta(options){
  await new Promise(resolve=>requestAnimationFrame(resolve));
  return engine.start({args:['--main-pack','index.pck',...GODOT_CONFIG.args]});
 }
-const beta=window.voidBeta={build:"59",pending:false,previews:true,
+const beta=window.voidBeta={build:"60",pending:false,previews:true,
  openPreview(choice){
   // A fresh page keeps preview pilots and the campaign separate.
   if(choice==='home')location.replace('./');
